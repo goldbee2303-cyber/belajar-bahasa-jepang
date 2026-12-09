@@ -1,0 +1,325 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #e7ebf7;
+  --surface: #ffffff;
+  --surface2: #edf0fa;
+  --text: #171b2e;
+  --dim: #5a6280;
+  --border: #d8def2;
+  --accent: #2a3da0;
+  --accent-deep: #1a2568;
+  --accent-soft: #dfe5fb;
+  --on-accent: #ffffff;
+  --shu: #e4572e;
+  --shu-deep: #b93f1c;
+  --shu-soft: #fde9e1;
+  --matcha: #2f8f5b;
+  --matcha-deep: #1f6b41;
+  --matcha-soft: #e0f2e7;
+  --gold: #d98a1f;
+  --gold-soft: #fbeed3;
+  --grid: #c3cdef;
+  --shadow: rgba(26, 37, 104, 0.14);
+  --radius: 14px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0c0f1e;
+    --surface: #171c33;
+    --surface2: #202747;
+    --text: #eef0fa;
+    --dim: #9aa3c4;
+    --border: #2c3460;
+    --accent: #93a9ff;
+    --accent-deep: #131b4a;
+    --accent-soft: #232c5c;
+    --on-accent: #101736;
+    --shu: #ff8a5c;
+    --shu-deep: #c2542e;
+    --shu-soft: #3d2419;
+    --matcha: #5cc98a;
+    --matcha-deep: #2f8f5b;
+    --matcha-soft: #173526;
+    --gold: #f0b45a;
+    --gold-soft: #3a2c14;
+    --grid: #333e75;
+    --shadow: rgba(0, 0, 0, 0.45);
+  }
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  html, body {
+    /* Latar dasar sama dengan aplikasi: saat webview menggambar ulang
+       (mis. selama latihan menulis) tidak muncul kedip hitam bawaan. */
+    background: var(--bg);
+  }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button, [role="button"], summary {
+    touch-action: manipulation;
+  }
+  /* Cegah zoom otomatis iOS saat kolom isian diketuk di HP. */
+  @media (max-width: 640px) {
+    input, select, textarea {
+      font-size: 16px !important;
+    }
+    .card { border-radius: 20px; }
+    .hero { border-radius: 24px; }
+    .seg-btn { padding: 0.65rem 0.5rem; font-size: 0.8125rem; }
+  }
+}
+
+.jp {
+  font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic",
+    "Noto Sans JP", "Noto Sans CJK JP", system-ui, sans-serif;
+}
+
+/* Kartu utama: permukaan putih, bayangan lembut, garis tepi halus. */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  box-shadow: 0 6px 18px -8px var(--shadow);
+}
+
+/* Tombol chunky ala aplikasi belajar: bayangan bawah tebal, tertekan saat diketuk. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  font-weight: 700;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
+}
+.btn:active { transform: translateY(3px); }
+.btn-primary {
+  background: linear-gradient(180deg, #3549b8, var(--accent));
+  color: #fff;
+  box-shadow: 0 4px 0 var(--accent-deep);
+}
+.btn-primary:active { box-shadow: 0 1px 0 var(--accent-deep); }
+.btn-shu {
+  background: linear-gradient(180deg, #f06a3d, var(--shu));
+  color: #fff;
+  box-shadow: 0 4px 0 var(--shu-deep);
+}
+.btn-shu:active { box-shadow: 0 1px 0 var(--shu-deep); }
+.btn-matcha {
+  background: linear-gradient(180deg, #3aa56a, var(--matcha));
+  color: #fff;
+  box-shadow: 0 4px 0 var(--matcha-deep);
+}
+.btn-matcha:active { box-shadow: 0 1px 0 var(--matcha-deep); }
+.btn-soft {
+  background: var(--surface2);
+  color: var(--text);
+  box-shadow: 0 4px 0 var(--border);
+}
+.btn-soft:active { box-shadow: 0 1px 0 var(--border); }
+@media (prefers-color-scheme: dark) {
+  .btn-primary { background: linear-gradient(180deg, #4a5fd0, #3549b8); color: #fff; }
+}
+
+/* Panel hero indigo dengan pola gelombang seigaiha samar. */
+.hero {
+  background:
+    radial-gradient(circle at 100% 0%, rgba(255, 255, 255, 0.16) 0 90px, transparent 91px),
+    radial-gradient(circle at 0% 115%, rgba(228, 87, 46, 0.35) 0 120px, transparent 121px),
+    linear-gradient(140deg, #3549b8 0%, var(--accent-deep) 78%);
+  color: #fff;
+  border-radius: 28px;
+  box-shadow: 0 14px 30px -12px var(--shadow);
+}
+.seigaiha {
+  background-image:
+    radial-gradient(circle at 50% 100%, transparent 62%, rgba(255,255,255,0.10) 63%, rgba(255,255,255,0.10) 66%, transparent 67%),
+    radial-gradient(circle at 0% 100%, transparent 62%, rgba(255,255,255,0.07) 63%, rgba(255,255,255,0.07) 66%, transparent 67%),
+    radial-gradient(circle at 100% 100%, transparent 62%, rgba(255,255,255,0.07) 63%, rgba(255,255,255,0.07) 66%, transparent 67%);
+  background-size: 56px 28px;
+}
+
+/* Kontrol tersegmentasi (tab hiragana/katakana dsb). */
+.seg-track {
+  display: flex;
+  gap: 4px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px;
+}
+.seg-btn {
+  flex: 1;
+  border-radius: 999px;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--dim);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.seg-btn[aria-selected="true"], .seg-btn[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 2px 8px -2px var(--shadow);
+}
+@media (prefers-color-scheme: dark) {
+  .seg-btn[aria-selected="true"], .seg-btn[aria-pressed="true"] { background: var(--accent-soft); }
+}
+
+/* Kotak pencarian. */
+.searchbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  padding: 0.25rem 1rem;
+  box-shadow: 0 4px 14px -8px var(--shadow);
+}
+.searchbar:focus-within { border-color: var(--accent); }
+
+/* Sel tabel kana. */
+.kana-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 5;
+  border-radius: 18px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 3px 0 var(--border);
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+.kana-cell:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--border); }
+.kana-cell.hafal {
+  background: var(--matcha-soft);
+  border-color: var(--matcha);
+  box-shadow: 0 3px 0 var(--matcha);
+}
+
+/* Bar equalizer kecil saat audio berbunyi. */
+.eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
+.eq span {
+  width: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  animation: eq-bounce 0.7s ease-in-out infinite;
+}
+.eq span:nth-child(1) { height: 60%; animation-delay: 0s; }
+.eq span:nth-child(2) { height: 100%; animation-delay: 0.18s; }
+.eq span:nth-child(3) { height: 45%; animation-delay: 0.36s; }
+@keyframes eq-bounce {
+  0%, 100% { transform: scaleY(0.45); }
+  50% { transform: scaleY(1); }
+}
+
+/* Kotak genkouyoushi: garis silang putus-putus di tengah kotak. */
+.genkou {
+  background-image:
+    linear-gradient(to right, transparent calc(50% - 0.5px), var(--grid) calc(50% - 0.5px), var(--grid) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--grid) calc(50% - 0.5px), var(--grid) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+  background-size: 100% 100%;
+}
+.genkou-dashed {
+  background-image:
+    repeating-linear-gradient(to right, var(--grid) 0 6px, transparent 6px 12px),
+    repeating-linear-gradient(to bottom, var(--grid) 0 6px, transparent 6px 12px);
+  background-size: 100% 1px, 1px 100%;
+  background-position: 0 50%, 50% 0;
+  background-repeat: no-repeat;
+}
+
+/* Flashcard flip */
+.flip-wrap { perspective: 1200px; }
+.flip-inner {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.flip-inner.flipped { transform: rotateY(180deg); }
+.flip-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.flip-back { transform: rotateY(180deg); }
+
+/* Kotak latihan menulis di HP: lebarnya menyesuaikan tinggi layar supaya
+   kanvas dan tombol-tombolnya muat satu layar tanpa tertutup navigasi. */
+@media (max-width: 640px) {
+  .write-tool {
+    /* svh, bukan dvh: dvh berubah saat bar browser HP menyusut/muncul,
+       dan kanvasnya ikut berubah ukuran (melompat) di tengah menggores. */
+    width: min(100%, max(270px, calc(100svh - 565px)));
+    margin-inline: auto;
+  }
+}
+
+/* Panduan goresan di atas kanvas: goresan aktif berupa garis putus-putus
+   yang mengalir searah goresan, contoh animasi menggambar dirinya sendiri. */
+.stroke-active {
+  stroke-dasharray: 3.2 2.2;
+  animation: stroke-march 0.9s linear infinite;
+}
+@keyframes stroke-march {
+  to { stroke-dashoffset: -5.4; }
+}
+.stroke-draw {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: stroke-draw 0.85s ease-in-out forwards;
+}
+@keyframes stroke-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flip-inner { transition: none; }
+  .eq span { animation: none; }
+  .btn, .kana-cell { transition: none; }
+  .stroke-active { animation: none; }
+  .stroke-draw { animation: none; stroke-dashoffset: 0; }
+}
