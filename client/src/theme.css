@@ -287,17 +287,6 @@
 }
 .flip-back { transform: rotateY(180deg); }
 
-/* Kotak latihan menulis di HP: lebarnya menyesuaikan tinggi layar supaya
-   kanvas dan tombol-tombolnya muat satu layar tanpa tertutup navigasi. */
-@media (max-width: 640px) {
-  .write-tool {
-    /* svh, bukan dvh: dvh berubah saat bar browser HP menyusut/muncul,
-       dan kanvasnya ikut berubah ukuran (melompat) di tengah menggores. */
-    width: min(100%, max(270px, calc(100svh - 565px)));
-    margin-inline: auto;
-  }
-}
-
 /* Panduan goresan di atas kanvas: goresan aktif berupa garis putus-putus
    yang mengalir searah goresan, contoh animasi menggambar dirinya sendiri. */
 .stroke-active {

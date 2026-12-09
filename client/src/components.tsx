@@ -582,8 +582,9 @@ export const WriteCanvas = forwardRef<
     },
   }));
 
+  // Lebar penuh, sejajar dengan card pemilih huruf di atasnya.
   return (
-    <div className="write-tool overflow-hidden rounded-[28px] border-2 border-[var(--grid)] bg-[var(--surface)] shadow-[0_16px_30px_-16px_var(--shadow)]">
+    <div className="w-full overflow-hidden rounded-[28px] border-2 border-[var(--grid)] bg-[var(--surface)] shadow-[0_16px_30px_-16px_var(--shadow)]">
       {/* Langkah yang sedang dikerjakan, menempel langsung di atas kanvas */}
       <div className="border-b border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
         <div className="flex items-center gap-1.5" aria-hidden>
