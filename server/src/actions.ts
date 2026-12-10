@@ -5,7 +5,7 @@ import * as schema from "./schema";
 const progressItem = z.object({
   itemKey: z.string(),
   kind: z.enum(["kana", "card", "tulis", "bab"]),
-  status: z.enum(["hafal", "belum", "selesai"]),
+  status: z.enum(["hafal", "belum", "selesai", "sulit", "sedikit"]),
   updatedAt: z.string(),
 });
 
@@ -29,11 +29,11 @@ export const Actions = {
   }),
 
   setProgress: defineAction({
-    description: "Menyimpan status satu item belajar (hafal/belum/selesai), atau menghapusnya bila status null.",
+    description: "Menyimpan status satu item belajar (belum/sulit/sedikit/hafal untuk flashcard, selesai untuk menulis dan bab), atau menghapusnya bila status null.",
     request: z.object({
       itemKey: z.string().trim().min(1).max(120),
       kind: z.enum(["kana", "card", "tulis", "bab"]),
-      status: z.enum(["hafal", "belum", "selesai"]).nullable(),
+      status: z.enum(["hafal", "belum", "selesai", "sulit", "sedikit"]).nullable(),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {

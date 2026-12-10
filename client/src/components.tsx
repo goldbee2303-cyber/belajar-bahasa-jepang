@@ -249,6 +249,34 @@ export function KanaDetail({
   const hafal = progress.map.get(key) === "hafal";
   const steps = strokeSteps(kana);
 
+  // Contoh menulis diputar otomatis begitu detail dibuka (termasuk saat
+  // berpindah ke huruf sebelumnya/berikutnya): satu goresan digambar,
+  // jeda sebentar, lanjut goresan berikutnya, sampai hurufnya utuh.
+  // Pengguna yang memilih gerak dikurangi tidak diputar otomatis;
+  // tombol "Putar contoh" tetap bisa dipakai manual.
+  const [demoStep, setDemoStep] = useState<number | null>(null);
+  const [demoDone, setDemoDone] = useState(false);
+  useEffect(() => {
+    setDemoDone(false);
+    setDemoStep(null);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Jeda singkat supaya panel detailnya selesai muncul dulu.
+    const timer = window.setTimeout(() => setDemoStep(0), 400);
+    return () => window.clearTimeout(timer);
+  }, [kana.k, kana.script]);
+  useEffect(() => {
+    if (demoStep === null) return;
+    const timer = window.setTimeout(() => {
+      if (demoStep + 1 >= steps.length) {
+        setDemoStep(null);
+        setDemoDone(true);
+      } else {
+        setDemoStep(demoStep + 1);
+      }
+    }, 1050);
+    return () => window.clearTimeout(timer);
+  }, [demoStep, steps.length]);
+
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center" role="dialog" aria-label={`Detail huruf ${kana.k}`}>
       <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-[28px] bg-[var(--surface)] p-4 pb-safe shadow-2xl sm:rounded-[28px] sm:p-5">
@@ -262,10 +290,43 @@ export function KanaDetail({
         </div>
 
         <div className="flex items-stretch gap-3 sm:gap-4">
-          <div className="genkou relative aspect-square w-32 shrink-0 overflow-hidden rounded-2xl border-2 border-[var(--grid)] bg-[var(--surface)] sm:w-44">
-            {/* Hurufnya digambar dari jalur goresannya sendiri, jadi nomor
-                dan panahnya selalu tepat di atas bentuk hurufnya. */}
-            <StrokeGuide kana={kana} current={0} guideStroke="var(--dim)" guideOpacity={0.4} showAllArrows />
+          <div className="flex w-32 shrink-0 flex-col gap-2 sm:w-44">
+            <div className="genkou relative aspect-square w-full overflow-hidden rounded-2xl border-2 border-[var(--grid)] bg-[var(--surface)]">
+              {/* Hurufnya digambar dari jalur goresannya sendiri, jadi nomor
+                  dan panahnya selalu tepat di atas bentuk hurufnya. Saat
+                  contoh diputar, goresan aktif menggambar dirinya sendiri. */}
+              <StrokeGuide
+                kana={kana}
+                current={demoDone ? steps.length : 0}
+                demoStep={demoStep}
+                guideStroke="var(--dim)"
+                guideOpacity={0.4}
+                showAllArrows={demoStep === null}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (demoStep !== null) {
+                  setDemoStep(null);
+                } else {
+                  setDemoDone(false);
+                  setDemoStep(0);
+                }
+              }}
+              aria-pressed={demoStep !== null}
+              aria-label={
+                demoStep !== null
+                  ? `Berhenti memutar contoh menulis huruf ${kana.k}`
+                  : `Putar contoh menulis huruf ${kana.k}`
+              }
+              className={`btn w-full px-2 py-2 text-[13px] whitespace-nowrap sm:text-sm ${
+                demoStep !== null ? "btn-shu" : "btn-primary"
+              }`}
+            >
+              {demoStep !== null ? <Square size={15} /> : <Play size={15} />}
+              {demoStep !== null ? "Berhenti" : demoDone ? "Putar lagi" : "Putar contoh"}
+            </button>
           </div>
           <div className="flex min-w-0 flex-1 flex-col justify-center gap-1">
             <div className="flex items-center gap-2">
@@ -291,17 +352,44 @@ export function KanaDetail({
           Cara menulis — {steps.length} goresan berurutan
         </h3>
         <p className="mb-2 text-sm text-[var(--dim)]">
-          Nomor pada huruf di atas menunjukkan titik awal tiap goresan; ikuti panahnya sampai ujung goresan.
+          Contohnya diputar otomatis di huruf di atas. Nomor menunjukkan titik awal
+          tiap goresan; ikuti panahnya sampai ujung goresan.
         </p>
         <ol className="space-y-1.5">
-          {steps.map((s, i) => (
-            <li key={i} className="flex items-start gap-2.5 text-sm">
-              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--shu)] text-[11px] font-bold text-white">
-                {i + 1}
-              </span>
-              <span >{s}</span>
-            </li>
-          ))}
+          {steps.map((s, i) => {
+            const state =
+              demoStep !== null
+                ? i < demoStep
+                  ? "done"
+                  : i === demoStep
+                    ? "active"
+                    : "todo"
+                : demoDone
+                  ? "done"
+                  : "todo";
+            return (
+              <li
+                key={i}
+                aria-current={state === "active" ? "step" : undefined}
+                className={`flex items-start gap-2.5 rounded-xl px-2 py-1 text-sm ${
+                  state === "active" ? "bg-[var(--shu-soft)] font-semibold" : ""
+                }`}
+              >
+                <span
+                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                    state === "done"
+                      ? "bg-[var(--matcha)] text-white"
+                      : state === "active"
+                        ? "bg-[var(--shu)] text-white"
+                        : "bg-[var(--surface2)] text-[var(--dim)]"
+                  }`}
+                >
+                  {state === "done" ? <Check size={12} /> : i + 1}
+                </span>
+                <span>{s}</span>
+              </li>
+            );
+          })}
         </ol>
 
         <h3 className="mt-5 mb-2 text-base font-bold">Contoh penggunaan</h3>

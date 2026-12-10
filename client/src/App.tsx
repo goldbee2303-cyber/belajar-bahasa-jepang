@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
 BookOpen, Check, ChevronLeft, ChevronRight, GraduationCap, Home, Layers,
-PenLine, RotateCcw, Search, Shuffle, Type, X,
+PenLine, Play, RotateCcw, Search, Shuffle, Type, X,
 } from "lucide-react";
 import {
 ATURAN_BACA, HIRAGANA, HIRAGANA_DAKUON, HIRAGANA_YOON, KATAKANA, KATAKANA_DAKUON,
@@ -13,7 +13,11 @@ import {
 AudioSpeedToggle, KanaDetail, PASS_SCORE, SpeakButton, WriteCanvas,
 type WriteCanvasHandle, type WriteCheckResult,
 } from "./components";
-import { shuffle, useProgress, type Progress } from "./lib";
+import { shuffle, useProgress, type Progress, type ProgressStatus } from "./lib";
+import { mnemonicFor } from "./data/mnemonic";
+import { MnemonicBackdrop, MnemonicCaption } from "./mnemonic-art";
+import { computeStats, DailyQuests, kanaLearned, pickTodayKana, WeeklyQuests, type TodayKanaSource } from "./game";
+import { Roadmap } from "./roadmap";
 
 type Tab = "beranda" | "huruf" | "flashcard" | "tulis" | "modul";
 type Script = "hiragana" | "katakana";
@@ -21,10 +25,6 @@ type Script = "hiragana" | "katakana";
 const BASIC: Record<Script, Kana[]> = { hiragana: HIRAGANA, katakana: KATAKANA };
 const DAKUON: Record<Script, Kana[]> = { hiragana: HIRAGANA_DAKUON, katakana: KATAKANA_DAKUON };
 const YOON: Record<Script, Kana[]> = { hiragana: HIRAGANA_YOON, katakana: KATAKANA_YOON };
-
-function countHafal(progress: Progress, list: Kana[]) {
-  return list.filter((k) => progress.map.get(`kana:${kanaKey(k)}`) === "hafal").length;
-}
 
 export function App() {
   const progress = useProgress();
@@ -138,6 +138,14 @@ function ProgressBar({ label, done, total, jp }: { label: string; done: number; 
   );
 }
 
+const TODAY_SOURCE_LABEL: Record<TodayKanaSource, string> = {
+  sulit: "Sulit hafal",
+  belum: "Belum hafal",
+  sedikit: "Sedikit hafal",
+  hafal: "Sudah hafal",
+  baru: "Huruf berikutnya",
+};
+
 function Beranda({
   progress, onDetail, onWrite, onDeck, onBab, onTab,
 }: {
@@ -149,26 +157,52 @@ function Beranda({
   onTab: (t: Tab) => void;
 }) {
   const [confirmReset, setConfirmReset] = useState(false);
-  const allBasic = [...HIRAGANA, ...KATAKANA];
-  const dayIndex = Math.floor(Date.now() / 86400000) % allBasic.length;
-  const hero = allBasic[dayIndex] as Kana;
-  const nextKana = HIRAGANA.find((k) => progress.map.get(`kana:${kanaKey(k)}`) !== "hafal")
-    ?? KATAKANA.find((k) => progress.map.get(`kana:${kanaKey(k)}`) !== "hafal");
-  const nextBab = BABS.find((b) => progress.map.get(`bab:${b.bab}`) !== "selesai");
-  const babDone = BABS.filter((b) => progress.map.get(`bab:${b.bab}`) === "selesai").length;
-  const cardHafal = [...progress.map.entries()].filter(([k, s]) => k.startsWith("card:") && s === "hafal").length;
-  const tulisDone = [...progress.map.entries()].filter(([k, s]) => k.startsWith("tulis:") && s === "selesai").length;
+  const [showRoadmap, setShowRoadmap] = useState(false);
+  const [slide, setSlide] = useState(0);
+  const [carouselPaused, setCarouselPaused] = useState(false);
+  const roadmapRef = useRef<HTMLDivElement>(null);
+  const touchXRef = useRef<number | null>(null);
+  // Lima huruf hari ini: dari yang ditandai sulit, atau bila tidak ada,
+  // dari huruf terakhir yang ditandai hafal (lihat pickTodayKana).
+  const today = pickTodayKana(progress);
+  const activeIndex = today.items.length ? slide % today.items.length : 0;
+  const activeToday = today.items[activeIndex] ?? today.items[0];
+  const hero = (activeToday?.kana ?? HIRAGANA[0]) as Kana;
 
-  const cardAttempted = [...progress.map.keys()].filter((k) => k.startsWith("card:")).length;
-  const overallPct = Math.round(
-    ((countHafal(progress, HIRAGANA) / 46 +
-      countHafal(progress, KATAKANA) / 46 +
-      babDone / 25 +
-      tulisDone / 92 +
-      (cardAttempted ? cardHafal / cardAttempted : 0)) /
-      5) *
-      100,
-  );
+  // Carousel bergeser otomatis tiap 3,6 detik; berhenti saat disentuh,
+  // diarahkan kursor, difokuskan, atau pengguna memilih gerak dikurangi.
+  useEffect(() => {
+    if (carouselPaused || today.items.length < 2) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const id = window.setInterval(() => {
+      if (!document.hidden) setSlide((s) => (s + 1) % today.items.length);
+    }, 3600);
+    return () => window.clearInterval(id);
+  }, [carouselPaused, slide, today.items.length]);
+
+  const goSlide = (next: number) => {
+    const len = today.items.length;
+    if (len) setSlide(((next % len) + len) % len);
+  };
+  const openRoadmap = () => {
+    setShowRoadmap(true);
+    requestAnimationFrame(() => {
+      roadmapRef.current?.scrollIntoView({
+        block: "start",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+      });
+    });
+  };
+  // Huruf dihitung dikuasai bila ditandai hafal, lulus latihan menulis,
+  // atau flashcard-nya sudah hafal — jadi menulis beberapa huruf langsung
+  // terlihat di progres, tidak tertahan di 0%.
+  const stats = computeStats(progress);
+  const { babDone, cardHafal, tulisDone, overallPct } = stats;
+  const nextKana = HIRAGANA.find((k) => !kanaLearned(progress, k))
+    ?? KATAKANA.find((k) => !kanaLearned(progress, k));
+  const nextBab = BABS.find((b) => progress.map.get(`bab:${b.bab}`) !== "selesai");
   const ringC = 2 * Math.PI * 26;
 
   return (
@@ -197,26 +231,134 @@ function Beranda({
             </div>
           </div>
 
-          <div className="mt-4 flex items-center gap-3 rounded-3xl bg-white/10 p-3 sm:gap-4 sm:p-4">
+          <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+            <h2 className="text-sm font-extrabold tracking-wide uppercase">Huruf hari ini</h2>
+            <p className="text-xs font-semibold text-white/75">
+              {today.mode === "sulit"
+                ? "Dari huruf yang kamu tandai sulit"
+                : today.mode === "hafal"
+                  ? "Dari huruf terakhir yang sudah hafal"
+                  : "Mulai dari lima huruf pertama"}
+            </p>
+          </div>
+
+          {/* Carousel lima huruf, bergeser otomatis; bisa digeser dengan
+              sentuhan, tombol panah, atau titik penanda. */}
+          <div
+            role="region"
+            aria-roledescription="carousel"
+            aria-label="Huruf hari ini, lima huruf"
+            className="mt-2 overflow-hidden rounded-3xl bg-white/10"
+            onMouseEnter={() => setCarouselPaused(true)}
+            onMouseLeave={() => setCarouselPaused(false)}
+            onFocus={() => setCarouselPaused(true)}
+            onBlur={() => setCarouselPaused(false)}
+            onTouchStart={(e) => {
+              setCarouselPaused(true);
+              touchXRef.current = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(e) => {
+              const startX = touchXRef.current;
+              const endX = e.changedTouches[0]?.clientX;
+              touchXRef.current = null;
+              setCarouselPaused(false);
+              if (startX !== null && endX !== undefined && Math.abs(endX - startX) > 42) {
+                goSlide(activeIndex + (endX < startX ? 1 : -1));
+              }
+            }}
+          >
+            <div
+              className="carousel-track flex"
+              style={{ transform: `translateX(-${activeIndex * 100}%)` }}
+            >
+              {today.items.map((item, i) => {
+                const k = item.kana;
+                const mnemonic = mnemonicFor(k.k);
+                return (
+                  <div
+                    key={`${k.script}:${k.k}`}
+                    role="group"
+                    aria-roledescription="slide"
+                    aria-label={`${i + 1} dari ${today.items.length}: huruf ${k.k} dibaca ${k.r}, ${TODAY_SOURCE_LABEL[item.source]}`}
+                    aria-hidden={i !== activeIndex}
+                    className="flex min-w-full items-center gap-3 p-3 sm:gap-4 sm:p-4"
+                  >
+                    <button
+                      type="button"
+                      tabIndex={i === activeIndex ? 0 : -1}
+                      aria-label={`Lihat detail huruf ${k.k}`}
+                      onClick={() => onDetail(k, BASIC[k.script])}
+                      className="genkou flex aspect-square w-24 shrink-0 items-center justify-center rounded-2xl bg-white shadow-lg sm:w-32"
+                    >
+                      <span className="jp text-[62px] leading-none font-medium text-[#171b2e] sm:text-[84px]">{k.k}</span>
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold tracking-wider text-white/70 uppercase">
+                        {k.script === "hiragana" ? "Hiragana" : "Katakana"}
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] tracking-normal normal-case ${
+                            item.source === "sulit" || item.source === "belum"
+                              ? "bg-[var(--shu)] text-white"
+                              : item.source === "hafal"
+                                ? "bg-[var(--matcha)] text-white"
+                                : "bg-white/20 text-white"
+                          }`}
+                        >
+                          {TODAY_SOURCE_LABEL[item.source]}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-3xl leading-tight font-extrabold">{k.r}</p>
+                      <p className="jp text-lg leading-snug font-semibold sm:text-xl">
+                        {k.ex[0]}{" "}
+                        <span className="text-sm font-normal text-white/80">
+                          ({k.ex[1]}) · {k.ex[2]}
+                        </span>
+                      </p>
+                      {mnemonic && (
+                        <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-white/75">
+                          {mnemonic.text}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="mt-2.5 flex items-center justify-between gap-2">
             <button
               type="button"
-              aria-label={`Lihat detail huruf ${hero.k}`}
-              onClick={() => onDetail(hero, BASIC[hero.script])}
-              className="genkou flex aspect-square w-24 shrink-0 items-center justify-center rounded-2xl bg-white shadow-lg sm:w-36"
+              aria-label="Huruf hari ini sebelumnya"
+              onClick={() => goSlide(activeIndex - 1)}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition-transform active:scale-90"
             >
-              <span className="jp text-[62px] leading-none font-medium text-[#171b2e] sm:text-[96px]">{hero.k}</span>
+              <ChevronLeft size={19} />
             </button>
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold tracking-wider text-white/70 uppercase">
-                Huruf hari ini · {hero.script === "hiragana" ? "Hiragana" : "Katakana"}
-              </p>
-              <div className="mt-1 flex items-center gap-2">
-                <span className="text-3xl font-extrabold">{hero.r}</span>
-                <SpeakButton text={hero.k} label={`Dengarkan bunyi huruf ${hero.k}`} />
-              </div>
-              <p className="jp mt-1 text-lg font-semibold sm:text-xl">{hero.ex[0]}</p>
-              <p className="text-sm text-white/80">{hero.ex[1]} · {hero.ex[2]}</p>
-              <p className="mt-1 text-sm text-white/70">{hero.strokes} goresan: {hero.steps}</p>
+            <div className="flex items-center gap-1.5" role="group" aria-label="Pilih huruf hari ini">
+              {today.items.map((item, i) => (
+                <button
+                  key={`${item.kana.script}:${item.kana.k}`}
+                  type="button"
+                  aria-label={`Tampilkan huruf ${item.kana.k} (${item.kana.r})`}
+                  aria-current={i === activeIndex ? "true" : undefined}
+                  onClick={() => goSlide(i)}
+                  className={`h-2.5 min-h-0 rounded-full transition-all ${
+                    i === activeIndex ? "w-7 bg-[#ffb59d]" : "w-2.5 bg-white/35"
+                  }`}
+                />
+              ))}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <SpeakButton text={hero.k} label={`Dengarkan bunyi huruf ${hero.k}`} />
+              <button
+                type="button"
+                aria-label="Huruf hari ini berikutnya"
+                onClick={() => goSlide(activeIndex + 1)}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white transition-transform active:scale-90"
+              >
+                <ChevronRight size={19} />
+              </button>
             </div>
           </div>
 
@@ -240,15 +382,79 @@ function Beranda({
         </div>
       </section>
 
+      {/* Roadmap tidak langsung tampil di beranda: hanya tombol
+          "Mulai belajar", peta petualangannya muncul setelah diketuk. */}
+      {showRoadmap ? (
+        <div ref={roadmapRef} className="mt-4 scroll-mt-3">
+          <Roadmap
+            progress={progress}
+            stats={stats}
+            onDeck={onDeck}
+            onWrite={() => onWrite(nextKana ?? hero)}
+            onBab={onBab}
+            onHuruf={() => onTab("huruf")}
+          />
+          <div className="mt-3 text-center">
+            <button
+              type="button"
+              onClick={() => setShowRoadmap(false)}
+              className="btn btn-soft px-5 py-2.5 text-sm"
+            >
+              Sembunyikan roadmap
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={openRoadmap}
+          aria-label="Mulai belajar — buka peta petualangan"
+          className="group relative mt-4 flex w-full items-center gap-3 overflow-hidden rounded-[28px] bg-gradient-to-br from-[#f06a3d] to-[var(--shu-deep)] p-4 text-left text-white shadow-[0_14px_28px_-12px_var(--shadow)] transition-transform active:scale-[0.99] sm:p-5"
+        >
+          <span className="jp pointer-events-none absolute -right-3 -bottom-7 text-[104px] leading-none font-bold text-white/15" aria-hidden>
+            道
+          </span>
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-white text-[var(--shu-deep)] shadow-[0_4px_0_rgba(0,0,0,0.22)] transition-transform group-active:translate-y-0.5">
+            <Play size={26} className="ml-1 fill-current" />
+          </span>
+          <span className="relative min-w-0 flex-1">
+            <span className="block text-xl leading-tight font-extrabold">Mulai belajar</span>
+            <span className="mt-0.5 block text-sm text-white/85">
+              Buka peta petualangan dan lanjutkan levelmu
+            </span>
+          </span>
+          <ChevronRight size={24} className="relative shrink-0" aria-hidden />
+        </button>
+      )}
+
+      {/* Quest harian & mingguan */}
+      <DailyQuests
+        progress={progress}
+        onWrite={() => onWrite(nextKana ?? hero)}
+        onDeck={onDeck}
+      />
+      <WeeklyQuests
+        progress={progress}
+        onWrite={() => onWrite(nextKana ?? hero)}
+        onDeck={onDeck}
+      />
+
       {/* Progres */}
       <section aria-label="Progres belajar" className="card mt-4 space-y-4 p-4 sm:p-5">
         <h2 className="flex items-center gap-2 font-bold"><span className="jp flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--matcha-soft)] text-sm text-[var(--matcha)]">進</span>Progresmu</h2>
-        <ProgressBar label="Hiragana dasar" jp="あ" done={countHafal(progress, HIRAGANA)} total={46} />
-        <ProgressBar label="Katakana dasar" jp="ア" done={countHafal(progress, KATAKANA)} total={46} />
+        <ProgressBar label="Hiragana dasar" jp="あ" done={stats.hiraLearned} total={46} />
+        <ProgressBar label="Katakana dasar" jp="ア" done={stats.kataLearned} total={46} />
+        <ProgressBar label="Latihan menulis huruf dasar" jp="書" done={tulisDone} total={92} />
         <ProgressBar label="Modul Bab 1–25" jp="本" done={babDone} total={25} />
         <p className="text-sm text-[var(--dim)]">
-          Flashcard hafal: <strong className="text-[var(--text)]">{cardHafal}</strong> kartu · Latihan menulis selesai:{" "}
-          <strong className="text-[var(--text)]">{tulisDone}</strong> huruf
+          Huruf dihitung dikuasai bila ditandai hafal, lulus latihan menulis, atau
+          flashcard-nya sudah hafal. Flashcard: <strong className="text-[var(--text)]">{cardHafal}</strong> sudah
+          hafal · <strong className="text-[var(--text)]">{stats.cardSedikit}</strong> sedikit hafal ·{" "}
+          <strong className="text-[var(--text)]">{stats.cardSulit + stats.cardBelum}</strong> masih sulit
+          {stats.tulisAttempted > 0 && (
+            <> · <strong className="text-[var(--text)]">{stats.tulisAttempted}</strong> huruf sedang dilatih menulis</>
+          )}
+          .
         </p>
         {nextKana && (
           <button type="button" onClick={() => onDetail(nextKana, BASIC[nextKana.script])} className="flex w-full items-center gap-3 rounded-2xl bg-[var(--accent-soft)] px-4 py-3 text-left">
@@ -273,7 +479,7 @@ function Beranda({
       </section>
 
       {/* Akses cepat */}
-      <section aria-label="Mulai belajar" className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3">
+      <section aria-label="Akses cepat belajar" className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3">
         <button type="button" onClick={() => onDeck("hira")} className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#3549b8] to-[var(--accent-deep)] p-3.5 sm:p-4 text-left text-white shadow-[0_10px_20px_-10px_var(--shadow)] transition-transform active:scale-[0.98]">
           <span className="jp pointer-events-none absolute -right-2 -bottom-5 text-[92px] leading-none font-bold text-white/15" aria-hidden>あ</span>
           <Layers size={22} />
@@ -557,6 +763,55 @@ function deckCards(deckId: string): { label: string; cards: Card[] } {
   return { label: "Hiragana dasar", cards: kanaCards(HIRAGANA) };
 }
 
+type CardLevel = "belum" | "sulit" | "sedikit" | "hafal";
+
+/**
+ * Empat tingkat hafalan. Makin sulit, makin sering kartunya muncul lagi:
+ * belum/sulit kembali setelah beberapa kartu, sedikit hafal kembali jauh
+ * di belakang, sudah hafal tidak diulang dalam sesi ini.
+ */
+const LEVEL_META: {
+  id: CardLevel;
+  label: string;
+  hint: string;
+  /** Jarak kemunculan berikutnya dalam antrean sesi; null = tidak diulang. */
+  requeueAfter: number | null;
+  className: string;
+  style?: React.CSSProperties;
+}[] = [
+  { id: "belum", label: "Belum hafal", hint: "muncul lagi sebentar", requeueAfter: 3, className: "btn btn-shu" },
+  {
+    id: "sulit", label: "Sulit hafal", hint: "sering muncul lagi", requeueAfter: 6,
+    className: "btn text-white",
+    style: { background: "linear-gradient(180deg,#f08a3d,#dd701f)", boxShadow: "0 4px 0 #a34e0e" },
+  },
+  {
+    id: "sedikit", label: "Sedikit hafal", hint: "jarang muncul lagi", requeueAfter: 14,
+    className: "btn text-white",
+    style: { background: "linear-gradient(180deg,#e3a93c,#d98a1f)", boxShadow: "0 4px 0 #9a5f10" },
+  },
+  { id: "hafal", label: "Sudah hafal", hint: "tidak diulang sesi ini", requeueAfter: null, className: "btn btn-matcha" },
+];
+
+const LEVEL_LABEL: Record<string, string> = {
+  belum: "Belum hafal",
+  sulit: "Sulit hafal",
+  sedikit: "Sedikit hafal",
+  hafal: "Sudah hafal",
+};
+
+/** Urutan awal sesi: yang sulit/belum duluan, yang sudah hafal paling belakang. */
+function weightedOrder(cards: Card[], deckId: string, progress: Progress): Card[] {
+  const priority = (c: Card): number => {
+    const s: ProgressStatus | undefined = progress.map.get(`card:${deckId}:${c.jp}`);
+    if (s === "belum" || s === "sulit") return 0;
+    if (s === undefined) return 1;
+    if (s === "sedikit") return 2;
+    return 3;
+  };
+  return [0, 1, 2, 3].flatMap((p) => shuffle(cards.filter((c) => priority(c) === p)));
+}
+
 function Flashcard({
   deckId, setDeckId, progress,
 }: {
@@ -565,33 +820,54 @@ function Flashcard({
   progress: Progress;
 }) {
   const deck = useMemo(() => deckCards(deckId), [deckId]);
-  const [order, setOrder] = useState<Card[]>(deck.cards);
+  const [order, setOrder] = useState<Card[]>(() => weightedOrder(deck.cards, deckId, progress));
   const [pos, setPos] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [reverse, setReverse] = useState(false);
-  const [session, setSession] = useState<{ hafal: number; belum: number }>({ hafal: 0, belum: 0 });
+  const [session, setSession] = useState<Record<CardLevel, number>>({
+    belum: 0, sulit: 0, sedikit: 0, hafal: 0,
+  });
   const [onlyBelum, setOnlyBelum] = useState(false);
+  // Berapa kali tiap kartu sudah dinilai sesi ini, supaya kartu yang terus
+  // sulit tidak berputar tanpa akhir (maksimal 3 kali muncul per sesi).
+  const appearancesRef = useRef<Map<string, number>>(new Map());
 
   const card = order[pos];
   const done = pos >= order.length;
-  const hafalCount = deck.cards.filter((c) => progress.map.get(`card:${deckId}:${c.jp}`) === "hafal").length;
+  const levelOf = (c: Card) => progress.map.get(`card:${deckId}:${c.jp}`);
+  const hafalCount = deck.cards.filter((c) => levelOf(c) === "hafal").length;
+  const sedikitCount = deck.cards.filter((c) => levelOf(c) === "sedikit").length;
+  const sulitCount = deck.cards.filter((c) => levelOf(c) === "sulit" || levelOf(c) === "belum").length;
+  const isKanaDeck = ["hira", "kata", "hira2", "kata2"].includes(deckId);
+  const mnemonic = card ? mnemonicFor(card.jp) : null;
 
   const restart = (cards: Card[]) => {
+    appearancesRef.current = new Map();
     setOrder(cards);
     setPos(0);
     setFlipped(false);
-    setSession({ hafal: 0, belum: 0 });
+    setSession({ belum: 0, sulit: 0, sedikit: 0, hafal: 0 });
   };
 
-  const answer = (hafal: boolean) => {
+  const answer = (level: CardLevel) => {
     if (!card) return;
-    progress.set(`card:${deckId}:${card.jp}`, "card", hafal ? "hafal" : "belum");
-    setSession((s) => ({ hafal: s.hafal + (hafal ? 1 : 0), belum: s.belum + (hafal ? 0 : 1) }));
+    progress.set(`card:${deckId}:${card.jp}`, "card", level);
+    setSession((s) => ({ ...s, [level]: s[level] + 1 }));
+    const seen = (appearancesRef.current.get(card.jp) ?? 0) + 1;
+    appearancesRef.current.set(card.jp, seen);
+    const meta = LEVEL_META.find((m) => m.id === level);
+    if (meta && meta.requeueAfter !== null && seen < 3) {
+      // Sisipkan lagi ke antrean: makin sulit, makin dekat kemunculannya.
+      const insertAt = Math.min(order.length, pos + 1 + meta.requeueAfter);
+      const next = [...order];
+      next.splice(insertAt, 0, card);
+      setOrder(next);
+    }
     setFlipped(false);
     setPos((p) => p + 1);
   };
 
-  const belumCards = deck.cards.filter((c) => progress.map.get(`card:${deckId}:${c.jp}`) !== "hafal");
+  const belumCards = deck.cards.filter((c) => levelOf(c) !== "hafal");
 
   return (
     <div className="pt-4">
@@ -599,7 +875,10 @@ function Flashcard({
         <h1 className="text-xl font-extrabold sm:text-2xl">Flashcard</h1>
         <AudioSpeedToggle />
       </div>
-      <p className="mt-1 text-sm text-[var(--dim)]">Ketuk kartu untuk membaliknya, lalu nilai hafal atau belum.</p>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Ketuk kartu untuk membaliknya, lalu nilai tingkat hafalmu. Kartu yang sulit
+        hafal akan sering muncul lagi; yang sudah hafal jarang muncul.
+      </p>
 
       <label className="mt-4 block text-sm font-semibold" htmlFor="deck-select">Pilih dek kartu</label>
       <select
@@ -621,7 +900,7 @@ function Flashcard({
       </select>
 
       <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:flex sm:flex-wrap sm:items-center">
-        <button type="button" onClick={() => restart(shuffle(deck.cards))} className="btn btn-soft px-4 py-2 text-sm">
+        <button type="button" onClick={() => restart(weightedOrder(deck.cards, deckId, progress))} className="btn btn-soft px-4 py-2 text-sm">
           <Shuffle size={15} /> Acak &amp; mulai lagi
         </button>
         <button
@@ -638,17 +917,18 @@ function Flashcard({
           onClick={() => {
             const next = !onlyBelum;
             setOnlyBelum(next);
-            restart(next ? belumCards : deck.cards);
+            restart(weightedOrder(next ? belumCards : deck.cards, deckId, progress));
           }}
           className={`btn col-span-2 px-4 py-2 text-sm sm:col-span-1 ${onlyBelum ? "btn-shu" : "btn-soft"}`}
         >
-          Hanya yang belum hafal ({belumCards.length})
+          Hanya yang belum lancar ({belumCards.length})
         </button>
       </div>
 
       <p className="mt-3 text-sm text-[var(--dim)]">
-        {deck.label}: <strong className="text-[var(--text)]">{hafalCount}/{deck.cards.length}</strong> hafal
-        {!done && <> · kartu {pos + 1} dari {order.length}</>}
+        {deck.label}: <strong className="text-[var(--text)]">{hafalCount}/{deck.cards.length}</strong> sudah hafal
+        {" · "}{sedikitCount} sedikit hafal{" · "}{sulitCount} sulit/belum
+        {!done && <> · kartu {pos + 1} dari {order.length} antrean sesi</>}
       </p>
       <div className="mt-1 h-3 overflow-hidden rounded-full bg-[var(--surface2)]">
         <div className="h-full bg-[var(--matcha)] transition-all" style={{ width: `${deck.cards.length ? (hafalCount / deck.cards.length) * 100 : 0}%` }} />
@@ -659,16 +939,17 @@ function Flashcard({
           <p className="jp text-4xl">おつかれさま！</p>
           <h2 className="mt-2 text-xl font-bold">Sesi selesai</h2>
           <p className="mt-1 text-sm text-[var(--dim)]">
-            Sesi ini: {session.hafal} hafal, {session.belum} belum hafal.
+            Sesi ini: {session.hafal} sudah hafal, {session.sedikit} sedikit hafal,{" "}
+            {session.sulit} sulit hafal, {session.belum} belum hafal.
             {order.length === 0 && " Semua kartu di dek ini sudah hafal."}
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <button type="button" onClick={() => restart(shuffle(deck.cards))} className="btn btn-primary px-5 py-3">
+            <button type="button" onClick={() => restart(weightedOrder(deck.cards, deckId, progress))} className="btn btn-primary px-5 py-3">
               <RotateCcw size={16} /> Ulangi dek ini
             </button>
             {belumCards.length > 0 && (
-              <button type="button" onClick={() => { setOnlyBelum(true); restart(shuffle(belumCards)); }} className="btn btn-shu px-5 py-3">
-                Latih yang belum hafal ({belumCards.length})
+              <button type="button" onClick={() => { setOnlyBelum(true); restart(weightedOrder(belumCards, deckId, progress)); }} className="btn btn-shu px-5 py-3">
+                Latih yang belum lancar ({belumCards.length})
               </button>
             )}
           </div>
@@ -682,19 +963,53 @@ function Flashcard({
               onClick={() => setFlipped((f) => !f)}
               className="block w-full text-left"
             >
-              <div className={`flip-inner h-64 sm:h-72 ${flipped ? "flipped" : ""}`}>
-                <div className="flip-face genkou flex flex-col items-center justify-center rounded-[28px] border-2 border-[var(--grid)] bg-[var(--surface)] p-6 text-center shadow-[0_16px_30px_-14px_var(--shadow)]">
-                  {reverse ? (
-                    <span className="text-3xl font-bold">{card.arti}</span>
-                  ) : (
-                    <span className={`jp font-medium ${card.jp.length <= 2 ? "text-[96px] leading-none sm:text-[110px]" : "text-4xl leading-snug sm:text-5xl"}`}>{card.jp}</span>
+              <div className={`flip-inner h-[280px] sm:h-80 ${flipped ? "flipped" : ""}`}>
+                <div className="flip-face flex flex-col items-center justify-center overflow-hidden rounded-[28px] border-2 border-[var(--grid)] bg-[var(--surface)] p-5 text-center shadow-[0_16px_30px_-14px_var(--shadow)] sm:p-6">
+                  {/* Ilustrasi jembatan ingatan: objek yang bentuknya mirip
+                      hurufnya, digambar samar di latar pastel kartu. */}
+                  {mnemonic && isKanaDeck && !reverse && <MnemonicBackdrop mnemonic={mnemonic} />}
+                  <span aria-hidden className="genkou pointer-events-none absolute inset-0 opacity-50" />
+                  {levelOf(card) && (
+                    <span className="absolute top-3 left-3 z-10 rounded-full border border-[var(--border)] bg-white/85 px-2.5 py-1 text-[11px] font-bold text-[#5a6280]">
+                      {LEVEL_LABEL[levelOf(card) as string]}
+                    </span>
                   )}
-                  <span className="mt-4 text-sm text-[var(--dim)]">ketuk untuk membalik</span>
+                  {reverse ? (
+                    <span className="relative text-3xl font-bold">{card.arti}</span>
+                  ) : (
+                    <span
+                      className={`jp relative font-medium ${card.jp.length <= 2 ? "text-[92px] leading-none sm:text-[108px]" : "text-4xl leading-snug sm:text-5xl"}`}
+                      style={
+                        mnemonic && isKanaDeck
+                          ? { color: "#171b2e", textShadow: "0 2px 0 rgba(255,255,255,0.85), 0 10px 24px rgba(23,27,46,0.14)" }
+                          : undefined
+                      }
+                    >
+                      {card.jp}
+                    </span>
+                  )}
+                  {mnemonic && isKanaDeck && !reverse && (
+                    <span className="relative mt-3 flex w-full justify-center">
+                      <MnemonicCaption mnemonic={mnemonic} />
+                    </span>
+                  )}
+                  <span
+                    className="relative mt-3 text-sm font-semibold"
+                    style={{ color: mnemonic && isKanaDeck && !reverse ? "#5a6280" : "var(--dim)" }}
+                  >
+                    ketuk untuk membalik
+                  </span>
                 </div>
-                <div className="flip-face flip-back flex flex-col items-center justify-center rounded-[28px] bg-gradient-to-br from-[#3549b8] to-[var(--accent-deep)] p-6 text-center text-white shadow-[0_16px_30px_-14px_var(--shadow)]">
-                  <span className="jp text-5xl font-semibold">{card.jp}</span>
-                  <span className="mt-2 text-2xl font-bold">{card.romaji}</span>
-                  <span className="mt-1 text-base opacity-90">{card.arti}</span>
+                <div className="flip-face flip-back flex flex-col items-center justify-center overflow-hidden rounded-[28px] bg-gradient-to-br from-[#3549b8] to-[var(--accent-deep)] p-5 text-center text-white shadow-[0_16px_30px_-14px_var(--shadow)] sm:p-6">
+                  {mnemonic && isKanaDeck && <MnemonicBackdrop mnemonic={mnemonic} dark />}
+                  <span className="jp relative text-5xl font-semibold">{card.jp}</span>
+                  <span className="relative mt-2 text-2xl font-bold">{card.romaji}</span>
+                  <span className="relative mt-1 text-base opacity-90">{card.arti}</span>
+                  {mnemonic && isKanaDeck && (
+                    <span className="relative mt-3 flex w-full justify-center">
+                      <MnemonicCaption mnemonic={mnemonic} dark />
+                    </span>
+                  )}
                 </div>
               </div>
             </button>
@@ -705,13 +1020,20 @@ function Flashcard({
             <span className="text-sm text-[var(--dim)]">dengarkan bunyinya</span>
           </div>
 
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <button type="button" onClick={() => answer(false)} className="btn btn-shu min-h-12 px-5 py-3.5">
-              Belum hafal
-            </button>
-            <button type="button" onClick={() => answer(true)} className="btn btn-matcha min-h-12 px-5 py-3.5">
-              Sudah hafal
-            </button>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3" role="group" aria-label="Nilai tingkat hafal kartu ini">
+            {LEVEL_META.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => answer(m.id)}
+                aria-label={`${m.label} — ${m.hint}`}
+                className={`${m.className} min-h-14 flex-col px-2 py-2.5`}
+                style={m.style}
+              >
+                <span className="text-[15px] leading-tight font-extrabold">{m.label}</span>
+                <span className="text-[11px] leading-tight font-semibold opacity-85">{m.hint}</span>
+              </button>
+            ))}
           </div>
           <div className="mt-2 flex items-center justify-between">
             <button
@@ -785,6 +1107,10 @@ function Tulis({ kana, setKana, progress }: { kana: Kana; setKana: (k: Kana) => 
     setResult(checked);
     if (checked.passed) {
       progress.set(`tulis:${kanaKey(kana)}`, "tulis", "selesai");
+    } else if (checked.strokeCount > 0 && !done) {
+      // Sudah berlatih walau belum lulus: catat sebagai sedang dilatih
+      // supaya usaha menulisnya tetap terlihat di progres & quest harian.
+      progress.set(`tulis:${kanaKey(kana)}`, "tulis", "belum");
     }
   };
 

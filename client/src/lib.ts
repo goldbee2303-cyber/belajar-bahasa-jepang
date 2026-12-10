@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
 
-export type ProgressStatus = "hafal" | "belum" | "selesai";
+// Status flashcard bertingkat: belum < sulit < sedikit < hafal.
+// "selesai" untuk latihan menulis dan bab modul.
+export type ProgressStatus = "hafal" | "belum" | "selesai" | "sulit" | "sedikit";
 export type ProgressKind = "kana" | "card" | "tulis" | "bab";
 
 type ProgressItem = {
@@ -34,7 +36,7 @@ function readLocalProgress(): ProgressItem[] {
         item !== null &&
         typeof (item as ProgressItem).itemKey === "string" &&
         ["kana", "card", "tulis", "bab"].includes((item as ProgressItem).kind) &&
-        ["hafal", "belum", "selesai"].includes((item as ProgressItem).status),
+        ["hafal", "belum", "selesai", "sulit", "sedikit"].includes((item as ProgressItem).status),
     );
   } catch {
     return [];
@@ -102,6 +104,7 @@ export function useProgress() {
 
   return {
     map,
+    items: query.data?.items ?? [],
     loading: query.isPending,
     loadError: query.isError,
     error,

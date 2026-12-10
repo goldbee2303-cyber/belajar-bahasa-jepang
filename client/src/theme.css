@@ -312,3 +312,50 @@
   .stroke-active { animation: none; }
   .stroke-draw { animation: none; stroke-dashoffset: 0; }
 }
+
+/* Carousel "Huruf hari ini": treknya bergeser halus antarhuruf. */
+.carousel-track {
+  transition: transform 0.55s cubic-bezier(0.22, 0.8, 0.28, 1);
+}
+
+/* Latar peta petualangan: gradasi langit ke padang rumput yang sangat
+   lembut dengan titik-titik halus, supaya jalur dan kartunya menonjol. */
+.roadmap-map {
+  background:
+    radial-gradient(circle at 88% 2%, rgba(240, 180, 90, 0.20) 0 90px, transparent 91px),
+    radial-gradient(circle at 4% 98%, rgba(47, 143, 91, 0.16) 0 130px, transparent 131px),
+    radial-gradient(rgba(53, 73, 184, 0.10) 1.3px, transparent 1.4px),
+    linear-gradient(180deg, #eef2ff 0%, #f4f7ff 45%, #eaf6ee 100%);
+  background-size: auto, auto, 24px 24px, auto;
+}
+@media (prefers-color-scheme: dark) {
+  .roadmap-map {
+    background:
+      radial-gradient(circle at 88% 2%, rgba(240, 180, 90, 0.12) 0 90px, transparent 91px),
+      radial-gradient(circle at 4% 98%, rgba(92, 201, 138, 0.10) 0 130px, transparent 131px),
+      radial-gradient(rgba(147, 169, 255, 0.12) 1.3px, transparent 1.4px),
+      linear-gradient(180deg, #141a36 0%, #161d3a 45%, #12251c 100%);
+    background-size: auto, auto, 24px 24px, auto;
+  }
+}
+
+/* Peta petualangan beranda: node saat ini berdenyut, label "Mulai di sini"
+   melayang, dan titik-titik jalurnya mengalir ke arah level berikutnya. */
+@keyframes road-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.07); }
+}
+.road-pulse { animation: road-pulse 1.6s ease-in-out infinite; }
+@keyframes road-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+.road-bob { animation: road-bob 1.6s ease-in-out infinite; }
+@keyframes road-dash {
+  to { stroke-dashoffset: -7.1; }
+}
+.road-dash { animation: road-dash 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .road-pulse, .road-bob, .road-dash { animation: none; }
+  .carousel-track { transition: none; }
+}
