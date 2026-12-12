@@ -15,7 +15,7 @@ import {
   TrendingUp, Triangle, Tv, Utensils, Waves, WavesLadder, Wheat, Wine, X, Zap,
   type LucideIcon,
 } from "lucide-react";
-import type { Mnemonic, MnemonicIcon, MnemonicTone } from "./data/mnemonic";
+import { mnemonicHintText, type Mnemonic, type MnemonicIcon, type MnemonicTone } from "./data/mnemonic";
 
 const ICONS: Record<MnemonicIcon, LucideIcon> = {
   anchor: Anchor,
@@ -172,8 +172,18 @@ export function MnemonicBadge({ mnemonic, dark }: { mnemonic: Mnemonic; dark?: b
   );
 }
 
-/** Kalimat pengingat dengan lencana objeknya. */
-export function MnemonicCaption({ mnemonic, dark }: { mnemonic: Mnemonic; dark?: boolean }) {
+/**
+ * Kalimat pengingat dengan lencana objeknya. `hideReading` untuk sisi depan
+ * flashcard yang belum dibalik: nama/bacaan hurufnya tidak ditampilkan,
+ * cukup gambaran objeknya saja.
+ */
+export function MnemonicCaption({
+  mnemonic, dark, hideReading,
+}: {
+  mnemonic: Mnemonic;
+  dark?: boolean;
+  hideReading?: boolean;
+}) {
   const tone = TONES[mnemonic.tone];
   return (
     <span
@@ -189,7 +199,7 @@ export function MnemonicCaption({ mnemonic, dark }: { mnemonic: Mnemonic; dark?:
       }
     >
       <MnemonicBadge mnemonic={mnemonic} dark={dark} />
-      <span>{mnemonic.text}</span>
+      <span>{hideReading ? mnemonicHintText(mnemonic.text) : mnemonic.text}</span>
     </span>
   );
 }

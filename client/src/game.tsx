@@ -355,11 +355,14 @@ function weekRangeLabel(weekStart: Date): string {
 
 type QuestHandlers = {
   progress: Progress;
+  /** Jumlah jawaban sesi belajar pada periode quest (hari/minggu ini). */
+  reviewsDone: number;
+  onSession: () => void;
   onWrite: () => void;
   onDeck: (id: string) => void;
 };
 
-export function DailyQuests({ progress, onWrite, onDeck }: QuestHandlers) {
+export function DailyQuests({ progress, reviewsDone, onSession, onWrite, onDeck }: QuestHandlers) {
   const today = progress.items.filter((i) => isToday(i.updatedAt));
   const quests: Quest[] = [
     {
@@ -371,12 +374,12 @@ export function DailyQuests({ progress, onWrite, onDeck }: QuestHandlers) {
       cta: "Menulis",
     },
     {
-      label: "Nilai 10 flashcard",
-      desc: "Beri nilai belum / sulit / sedikit / sudah hafal",
-      done: Math.min(10, today.filter((i) => i.kind === "card").length),
+      label: "Review 10 huruf di sesi belajar",
+      desc: "Jawab soal sesi sampai hurufnya nempel",
+      done: Math.min(10, reviewsDone),
       total: 10,
-      action: () => onDeck("hira"),
-      cta: "Flashcard",
+      action: onSession,
+      cta: "Sesi",
     },
     {
       label: "Kumpulkan 5 tanda tuntas",
@@ -404,7 +407,7 @@ export function DailyQuests({ progress, onWrite, onDeck }: QuestHandlers) {
  * besar, dihitung dari progres yang diperbarui Senin–Minggu minggu ini
  * (termasuk yang dikerjakan hari ini), dan mulai lagi tiap Senin.
  */
-export function WeeklyQuests({ progress, onWrite, onDeck }: QuestHandlers) {
+export function WeeklyQuests({ progress, reviewsDone, onSession, onWrite, onDeck }: QuestHandlers) {
   const weekStart = startOfWeek();
   const week = progress.items.filter((i) => isThisWeek(i.updatedAt, weekStart));
   const quests: Quest[] = [
@@ -417,12 +420,12 @@ export function WeeklyQuests({ progress, onWrite, onDeck }: QuestHandlers) {
       cta: "Menulis",
     },
     {
-      label: "Nilai 50 flashcard",
-      desc: "Beri nilai belum / sulit / sedikit / sudah hafal",
-      done: Math.min(50, week.filter((i) => i.kind === "card").length),
+      label: "Review 50 huruf di sesi belajar",
+      desc: "Jawab soal sesi sampai hurufnya nempel",
+      done: Math.min(50, reviewsDone),
       total: 50,
-      action: () => onDeck("hira"),
-      cta: "Flashcard",
+      action: onSession,
+      cta: "Sesi",
     },
     {
       label: "Kumpulkan 20 tanda tuntas",

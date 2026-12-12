@@ -65,7 +65,7 @@ const HIRAGANA_MNEMONIC: Record<string, Mnemonic> = {
   "ろ": { icon: "route", tone: "sky", text: "Jalan berzigzag menurun — ro." },
   "わ": { icon: "bird", tone: "violet", text: "Angsa berleher melingkar ke kanan — wa." },
   "を": { icon: "refresh", tone: "violet", text: "Pusaran di bawah palang, dibaca o saja." },
-  "ん": { icon: "bridge", tone: "sky", text: "Jembatan melengkung, persis huruf n — n." },
+  "ん": { icon: "bridge", tone: "sky", text: "Jembatan melengkung dengan lengkungan kecil — n." },
 };
 
 const KATAKANA_MNEMONIC: Record<string, Mnemonic> = {
@@ -125,6 +125,19 @@ const ALL: Record<string, Mnemonic> = { ...HIRAGANA_MNEMONIC, ...KATAKANA_MNEMON
  * huruf pertamanya (きゃ → き, ねこ → ね). Null bila huruf pertama bukan kana
  * dasar (mis. kanji).
  */
+/**
+ * Kalimat pengingat tanpa nama/bacaan hurufnya, untuk sisi depan flashcard
+ * yang belum dibalik: akhiran "— tsu." (atau ", dibaca o.") dibuang, jadi
+ * yang tersisa hanya gambaran objeknya. Bacaan lengkapnya baru tampil di
+ * sisi belakang setelah kartu dibalik.
+ */
+export function mnemonicHintText(text: string): string {
+  return text
+    .replace(/\s*—[^—]*$/, ".")
+    .replace(/,\s*dibaca[^.]*\.$/, ".")
+    .replace(/\.\.$/, ".");
+}
+
 export function mnemonicFor(jp: string): Mnemonic | null {
   const direct = ALL[jp];
   if (direct) return direct;

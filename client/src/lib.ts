@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
+import type { ReviewLogEntry, SrsCard } from "./srs";
 
 // Status flashcard bertingkat: belum < sulit < sedikit < hafal.
-// "selesai" untuk latihan menulis dan bab modul.
+// "selesai" untuk latihan menulis, bab modul, dan tes kuis baris.
 export type ProgressStatus = "hafal" | "belum" | "selesai" | "sulit" | "sedikit";
-export type ProgressKind = "kana" | "card" | "tulis" | "bab";
+export type ProgressKind = "kana" | "card" | "tulis" | "bab" | "tes";
 
 type ProgressItem = {
   itemKey: string;
@@ -35,7 +36,7 @@ function readLocalProgress(): ProgressItem[] {
         typeof item === "object" &&
         item !== null &&
         typeof (item as ProgressItem).itemKey === "string" &&
-        ["kana", "card", "tulis", "bab"].includes((item as ProgressItem).kind) &&
+        ["kana", "card", "tulis", "bab", "tes"].includes((item as ProgressItem).kind) &&
         ["hafal", "belum", "selesai", "sulit", "sedikit"].includes((item as ProgressItem).status),
     );
   } catch {
@@ -91,6 +92,11 @@ export function useProgress() {
     mutationFn: async () => {
       if (isStaticHost()) {
         writeLocalProgress([]);
+        try {
+          window.localStorage.removeItem("belajar-bahasa-jepang:srs:v1");
+        } catch {
+          /* abaikan */
+        }
         return { ok: true };
       }
       return api.resetProgress({});
@@ -98,6 +104,7 @@ export function useProgress() {
     onSuccess: () => {
       setError(null);
       void queryClient.invalidateQueries({ queryKey: ["progress"] });
+      void queryClient.invalidateQueries({ queryKey: ["srs"] });
     },
     onError: () => setError("Progres gagal direset. Coba lagi ya."),
   });
@@ -115,6 +122,102 @@ export function useProgress() {
 }
 
 export type Progress = ReturnType<typeof useProgress>;
+
+/* ---------------- SRS ---------------- */
+
+// Jadwal review per huruf + riwayat jawaban. Di Muse disimpan server,
+// di versi statis GitHub Pages disimpan localStorage (kunci terpisah dari
+// progres biasa). Aturan level/jadwalnya ada di srs.ts.
+const SRS_KEY = "belajar-bahasa-jepang:srs:v1";
+
+type SrsData = { cards: SrsCard[]; log: ReviewLogEntry[] };
+
+function readLocalSrs(): SrsData {
+  try {
+    const raw = window.localStorage.getItem(SRS_KEY);
+    if (!raw) return { cards: [], log: [] };
+    const parsed = JSON.parse(raw) as Partial<SrsData>;
+    return {
+      cards: Array.isArray(parsed.cards) ? parsed.cards : [],
+      log: Array.isArray(parsed.log) ? parsed.log.slice(-400) : [],
+    };
+  } catch {
+    return { cards: [], log: [] };
+  }
+}
+
+function writeLocalSrs(data: SrsData): void {
+  try {
+    window.localStorage.setItem(
+      SRS_KEY,
+      JSON.stringify({ cards: data.cards, log: data.log.slice(-400) }),
+    );
+  } catch {
+    // Penyimpanan browser penuh/diblokir: sesi tetap bisa dimainkan.
+  }
+}
+
+export function useSrs() {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ["srs"],
+    queryFn: async (): Promise<SrsData> => {
+      if (isStaticHost()) return readLocalSrs();
+      return api.getSrs({});
+    },
+  });
+
+  const recordMut = useMutation({
+    mutationFn: async (args: { card: SrsCard; correct: boolean }) => {
+      if (isStaticHost()) {
+        const data = readLocalSrs();
+        const cards = data.cards.filter((c) => c.itemKey !== args.card.itemKey);
+        cards.push(args.card);
+        data.log.push({
+          itemKey: args.card.itemKey,
+          correct: args.correct,
+          createdAt: new Date().toISOString(),
+        });
+        writeLocalSrs({ cards, log: data.log });
+        return { ok: true };
+      }
+      const { updatedAt: _updatedAt, ...card } = args.card;
+      return api.recordSrsAnswer({ card, correct: args.correct });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["srs"] });
+    },
+  });
+
+  const seedMut = useMutation({
+    mutationFn: async (cards: SrsCard[]) => {
+      if (isStaticHost()) {
+        const data = readLocalSrs();
+        if (data.cards.length > 0 || cards.length === 0) return { ok: true, seeded: false };
+        writeLocalSrs({ cards, log: data.log });
+        return { ok: true, seeded: true };
+      }
+      return api.seedSrs({
+        cards: cards.map(({ updatedAt: _u, ...c }) => c),
+      });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["srs"] });
+    },
+  });
+
+  const cards = query.data?.cards ?? [];
+  return {
+    cards,
+    byKey: new Map(cards.map((c) => [c.itemKey, c])),
+    log: query.data?.log ?? [],
+    loading: query.isPending,
+    record: (card: SrsCard, correct: boolean) => recordMut.mutate({ card, correct }),
+    seed: (seedCards: SrsCard[]) => seedMut.mutate(seedCards),
+  };
+}
+
+export type Srs = ReturnType<typeof useSrs>;
 
 export function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];

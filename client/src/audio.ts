@@ -47,13 +47,14 @@ export function setAudioRate(rate: number) {
 let audio: HTMLAudioElement | null = null;
 let currentSprite = -1;
 let playToken = 0;
-let stopTimer: number | undefined;
 let currentCb: PlayCallbacks | null = null;
+/** Melepas listener + timer putaran yang sedang berjalan. */
+let cleanupCurrent: (() => void) | null = null;
 
 function stopCurrent(notify = true) {
   playToken++;
-  if (stopTimer !== undefined) window.clearInterval(stopTimer);
-  stopTimer = undefined;
+  cleanupCurrent?.();
+  cleanupCurrent = null;
   if (audio) {
     audio.pause();
     audio.muted = false;
@@ -99,63 +100,148 @@ export function playJapanese(text: string, rawCb: PlayCallbacks): () => void {
     audio.preload = "auto";
   }
   const el = audio;
-  el.defaultPlaybackRate = getAudioRate();
-  el.playbackRate = getAudioRate();
+  const rate = getAudioRate();
+  el.defaultPlaybackRate = rate;
+  el.playbackRate = rate;
+  // Mode Pelan memperlambat tempo tanpa menurunkan nada suara.
+  el.preservesPitch = true;
   if (currentSprite !== spriteIdx) {
     currentSprite = spriteIdx;
     el.src = url;
     el.load();
   }
 
+  // Satu potongan sprite harus berhenti tepat di akhir potongannya dan
+  // tidak boleh lanjut ke bunyi berikutnya di sprite yang sama. Karena itu
+  // berhentinya dijaga berlapis: event timeupdate dari elemen audio,
+  // pemeriksaan berkala posisi, dan batas waktu keras selama potongannya.
+  // Semua listener/timer putaran ini dilepas saat berhenti/diganti, supaya
+  // sisa putaran lama tidak bisa menghidupkan bunyi lagi.
+  let finished = false;
   let audible = false;
-  const beginAudible = () => {
-    if (token !== playToken || audible) return;
-    audible = true;
+  let seekRetries = 0;
+  const timers: number[] = [];
+  const listeners: [string, EventListener][] = [];
+  const later = (fn: () => void, ms: number) => {
+    timers.push(window.setTimeout(fn, ms));
+  };
+  const on = (type: string, fn: EventListener) => {
+    el.addEventListener(type, fn);
+    listeners.push([type, fn]);
+  };
+  const cleanup = () => {
+    for (const t of timers) window.clearTimeout(t);
+    timers.length = 0;
+    for (const [type, fn] of listeners) el.removeEventListener(type, fn);
+    listeners.length = 0;
+  };
+  cleanupCurrent = cleanup;
+
+  const finish = (kind: "end" | "error") => {
+    if (finished || token !== playToken) return;
+    finished = true;
+    cleanup();
+    if (cleanupCurrent === cleanup) cleanupCurrent = null;
+    el.pause();
     el.muted = false;
-    cb.onPlaying();
-    stopTimer = window.setInterval(() => {
-      if (token !== playToken) return;
-      if (el.ended || el.currentTime >= end) {
-        stopCurrent(false);
-        cb.onEnd();
-      }
-    }, 25);
+    if (kind === "end") cb.onEnd();
+    else cb.onError();
   };
 
-  // Bisukan dulu sampai posisi seek tercapai, supaya tidak terdengar
-  // potongan bunyi lain dari sprite yang sama.
-  el.muted = true;
+  const checkEnd = () => {
+    if (token !== playToken || finished) return;
+    if (el.ended || el.currentTime >= end) finish("end");
+  };
+
   const seek = () => {
-    if (token !== playToken) return;
+    if (token !== playToken || finished) return;
     try {
       el.currentTime = start;
     } catch {
       /* seek diulang saat metadata siap */
     }
   };
+
+  const beginAudible = () => {
+    if (token !== playToken || finished || audible) return;
+    // Seek bisa selesai sebelum putaran benar-benar jalan (sprite masih
+    // dimuat); tunggu event playing supaya batas waktunya tidak habis
+    // selagi bunyinya belum terdengar.
+    if (el.paused) return;
+    // Jangan bunyikan potongan lain: bila posisi sudah melewati akhir
+    // potongan ini, berhenti saja; bila seek belum diterapkan (posisi masih
+    // jauh sebelum awal), tetap bisu dan seek ulang.
+    if (el.currentTime >= end) {
+      finish("end");
+      return;
+    }
+    if (el.currentTime < start - 0.12) {
+      if (seekRetries < 3) {
+        seekRetries++;
+        seek();
+        later(beginAudible, 350);
+      } else {
+        finish("error");
+      }
+      return;
+    }
+    audible = true;
+    el.muted = false;
+    cb.onPlaying();
+    on("timeupdate", checkEnd);
+    const poll = window.setInterval(checkEnd, 20);
+    timers.push(poll);
+    // Batas keras: berapa pun posisi yang dilaporkan elemen audio, bunyi
+    // berhenti selambatnya sesaat setelah potongannya habis.
+    const remainingMs = ((end - el.currentTime) / rate) * 1000;
+    later(() => finish("end"), Math.max(60, remainingMs + 120));
+  };
+
+  // Bisukan dulu sampai posisi seek tercapai, supaya tidak terdengar
+  // potongan bunyi lain dari sprite yang sama.
+  el.muted = true;
+  on("seeked", beginAudible);
+  on("playing", beginAudible);
+  on("loadedmetadata", seek);
+  on("ended", () => finish("end"));
+  on("error", () => finish("error"));
   if (el.readyState >= 1) seek();
-  else el.addEventListener("loadedmetadata", seek, { once: true });
-  el.addEventListener("seeked", beginAudible, { once: true });
-  el.addEventListener(
-    "error",
-    () => {
-      if (token === playToken) cb.onError();
-    },
-    { once: true },
-  );
+
+  // Bila seeked tidak pernah datang (mis. posisi sudah sama persis, atau
+  // seek diabaikan webview), periksa posisi secara berkala: bunyikan hanya
+  // bila posisi memang di dalam potongan ini, dan menyerah bila terlalu
+  // lama supaya sprite tidak terus berjalan diam-diam lalu berbunyi belakangan.
+  const awaitSeek = (attempt: number) => {
+    later(() => {
+      if (token !== playToken || finished || audible) return;
+      if (!el.paused && el.currentTime >= start - 0.12 && el.currentTime < end) {
+        beginAudible();
+        return;
+      }
+      if (el.currentTime >= end && el.readyState >= 1 && attempt > 0) {
+        finish("end");
+        return;
+      }
+      if (attempt >= 15) {
+        finish("error");
+        return;
+      }
+      if (el.readyState >= 1 && el.currentTime < start - 0.12) seek();
+      awaitSeek(attempt + 1);
+    }, 400);
+  };
+  awaitSeek(0);
 
   el.play().then(
     () => {
-      // Jaga-jaga bila event seeked tidak datang (posisi sudah sama).
-      window.setTimeout(() => {
-        if (token === playToken && !el.paused && Math.abs(el.currentTime - start) < 1.5) {
-          beginAudible();
-        }
-      }, 700);
+      if (token !== playToken || finished || audible) return;
+      // Posisi sudah di dalam potongan ini (mis. seek ke posisi yang sama
+      // sehingga event seeked tidak datang): langsung bunyikan. Bila posisi
+      // masih di potongan lain, pastikan seek-nya diterapkan selagi bisu.
+      if (el.currentTime >= start - 0.12 && el.currentTime < end) beginAudible();
+      else if (el.readyState >= 1 && el.currentTime < start - 0.12) seek();
     },
-    () => {
-      if (token === playToken) cb.onError();
-    },
+    () => finish("error"),
   );
 
   return () => {

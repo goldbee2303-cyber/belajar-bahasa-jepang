@@ -22,8 +22,11 @@
   --text-5xl--line-height: 52px;
 }
 
+/* Mode tampilan dipilih pengguna di Pengaturan (bawaannya terang),
+   bukan mengikuti sistem: tema gelap aktif lewat data-theme="dark"
+   di elemen <html>, diatur dari App.tsx. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #e7ebf7;
   --surface: #ffffff;
   --surface2: #edf0fa;
@@ -43,6 +46,8 @@
   --gold: #d98a1f;
   --gold-soft: #fbeed3;
   --grid: #c3cdef;
+  --hover: #eef1fc;
+  --hover-strong: #e0e7fa;
   --shadow: rgba(26, 37, 104, 0.14);
   --radius: 14px;
   --space-surface: var(--surface);
@@ -52,8 +57,8 @@
   --space-accent: var(--accent);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
+    color-scheme: dark;
     --bg: #0c0f1e;
     --surface: #171c33;
     --surface2: #202747;
@@ -73,8 +78,9 @@
     --gold: #f0b45a;
     --gold-soft: #3a2c14;
     --grid: #333e75;
+    --hover: #1e2547;
+    --hover-strong: #27305c;
     --shadow: rgba(0, 0, 0, 0.45);
-  }
 }
 
 @layer base {
@@ -156,9 +162,7 @@
   box-shadow: 0 4px 0 var(--border);
 }
 .btn-soft:active { box-shadow: 0 1px 0 var(--border); }
-@media (prefers-color-scheme: dark) {
-  .btn-primary { background: linear-gradient(180deg, #4a5fd0, #3549b8); color: #fff; }
-}
+:root[data-theme="dark"] .btn-primary { background: linear-gradient(180deg, #4a5fd0, #3549b8); color: #fff; }
 
 /* Panel hero indigo dengan pola gelombang seigaiha samar. */
 .hero {
@@ -194,16 +198,15 @@
   font-size: 0.875rem;
   font-weight: 700;
   color: var(--dim);
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 .seg-btn[aria-selected="true"], .seg-btn[aria-pressed="true"] {
   background: var(--surface);
   color: var(--accent);
   box-shadow: 0 2px 8px -2px var(--shadow);
 }
-@media (prefers-color-scheme: dark) {
-  .seg-btn[aria-selected="true"], .seg-btn[aria-pressed="true"] { background: var(--accent-soft); }
-}
+:root[data-theme="dark"] .seg-btn[aria-selected="true"],
+:root[data-theme="dark"] .seg-btn[aria-pressed="true"] { background: var(--accent-soft); }
 
 /* Kotak pencarian. */
 .searchbar {
@@ -215,8 +218,12 @@
   border-radius: 999px;
   padding: 0.25rem 1rem;
   box-shadow: 0 4px 14px -8px var(--shadow);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.searchbar:focus-within { border-color: var(--accent); }
+.searchbar:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 4px 14px -8px var(--shadow);
+}
 
 /* Sel tabel kana. */
 .kana-cell {
@@ -230,13 +237,21 @@
   border: 1.5px solid var(--border);
   background: var(--surface);
   box-shadow: 0 3px 0 var(--border);
-  transition: transform 0.08s ease, box-shadow 0.08s ease;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease,
+    background-color 0.12s ease;
 }
 .kana-cell:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--border); }
 .kana-cell.hafal {
   background: var(--matcha-soft);
   border-color: var(--matcha);
   box-shadow: 0 3px 0 var(--matcha);
+}
+/* Sel yōon (3 huruf per baris) dibuat lebih lebar daripada tinggi. */
+.kana-cell-wide { aspect-ratio: 5 / 4; }
+
+/* Huruf yang kartunya sedang dibuka di daftar bawah flashcard. */
+.letter-current {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 }
 
 /* Bar equalizer kecil saat audio berbunyi. */
@@ -328,15 +343,13 @@
     linear-gradient(180deg, #eef2ff 0%, #f4f7ff 45%, #eaf6ee 100%);
   background-size: auto, auto, 24px 24px, auto;
 }
-@media (prefers-color-scheme: dark) {
-  .roadmap-map {
+:root[data-theme="dark"] .roadmap-map {
     background:
       radial-gradient(circle at 88% 2%, rgba(240, 180, 90, 0.12) 0 90px, transparent 91px),
       radial-gradient(circle at 4% 98%, rgba(92, 201, 138, 0.10) 0 130px, transparent 131px),
       radial-gradient(rgba(147, 169, 255, 0.12) 1.3px, transparent 1.4px),
       linear-gradient(180deg, #141a36 0%, #161d3a 45%, #12251c 100%);
     background-size: auto, auto, 24px 24px, auto;
-  }
 }
 
 /* Peta petualangan beranda: node saat ini berdenyut, label "Mulai di sini"
@@ -358,4 +371,178 @@
 @media (prefers-reduced-motion: reduce) {
   .road-pulse, .road-bob, .road-dash { animation: none; }
   .carousel-track { transition: none; }
+}
+
+/* Sesi belajar: soal masuk dengan pop lembut, jawaban salah bergoyang
+   sebentar, maskot mochi melayang pelan. */
+@keyframes session-pop {
+  from { opacity: 0; transform: translateY(10px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.session-pop { animation: session-pop 0.28s ease-out; }
+@keyframes session-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+.session-shake { animation: session-shake 0.3s ease-in-out 2; }
+@keyframes mascot-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+.mascot-bob { animation: mascot-bob 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .session-pop, .session-shake, .mascot-bob { animation: none; }
+}
+
+/* Hover & fokus keyboard: hanya untuk perangkat penunjuk halus
+   (mouse/trackpad), supaya sentuhan di HP tidak ikut berubah.
+   Gerakannya kecil dan konsisten: terangkat 1–2px, tepi/bayangan
+   menguat, tanpa membesarkan elemen atau menggeser tata letak. */
+.quiz-option, .hover-card {
+  transition: transform 0.12s ease, border-color 0.12s ease,
+    background-color 0.12s ease, box-shadow 0.12s ease, color 0.12s ease;
+}
+.icon-btn, .speak-btn, .listen-btn, .hover-link, .nav-btn-pill {
+  transition: transform 0.12s ease, background-color 0.12s ease,
+    color 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+}
+/* Baris daftar (lanjut belajar, daftar bab): blok membulat di dalam kartu
+   dengan garis pemisah inset di bawahnya. Saat di-hover/diketuk, sorotan
+   indigo lembut mengisi blok membulat itu — bukan persegi abu-abu. */
+.hover-row {
+  border-radius: 18px;
+  background-image: linear-gradient(var(--border), var(--border));
+  background-repeat: no-repeat;
+  background-size: calc(100% - 1.5rem) 1px;
+  background-position: 0.75rem 100%;
+  transition: background-color 0.15s ease, color 0.12s ease;
+}
+.hover-row:last-child { background-image: none; }
+.hover-row:active {
+  background-color: var(--hover-strong);
+  background-image: none;
+}
+.hover-row svg { transition: transform 0.12s ease, color 0.12s ease; }
+.hover-row > span:first-child { transition: transform 0.15s ease; }
+.road-node { border-radius: 999px; transition: background-color 0.15s ease; }
+.road-card { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.flip-face { transition: box-shadow 0.15s ease, border-color 0.15s ease; }
+summary { transition: color 0.12s ease; }
+
+button:focus-visible, a:focus-visible, summary:focus-visible,
+[role="button"]:focus-visible {
+  outline: 3px solid var(--accent-soft);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  /* Platform menyuntikkan lapisan abu-abu generik (background-image
+     currentColor 9%) ke semua tombol saat hover. Di elemen bersudut kotak
+     seperti baris daftar dan node roadmap itu tampil sebagai persegi
+     abu-abu yang jelek, jadi dimatikan dan diganti hover rancangan
+     sendiri di bawah; gradasi tombol berwarna ditegaskan ulang. */
+  button:hover, [role="button"]:hover, [role="tab"]:hover {
+    background-image: none;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-image: linear-gradient(180deg, #3549b8, var(--accent));
+  }
+  :root[data-theme="dark"] .btn-primary:hover:not(:disabled) {
+    background-image: linear-gradient(180deg, #4a5fd0, #3549b8);
+  }
+  .btn-shu:hover:not(:disabled) {
+    background-image: linear-gradient(180deg, #f06a3d, var(--shu));
+  }
+  .btn-matcha:hover:not(:disabled) {
+    background-image: linear-gradient(180deg, #3aa56a, var(--matcha));
+  }
+  .listen-btn:hover {
+    background-image: linear-gradient(180deg, #3549b8, var(--accent));
+  }
+
+  .btn:hover:not(:disabled) { filter: brightness(1.06); }
+  .btn:hover:not(:active):not(:disabled) { transform: translateY(-1px); }
+  .btn-primary:hover:not(:active):not(:disabled) { box-shadow: 0 5px 0 var(--accent-deep); }
+  .btn-shu:hover:not(:active):not(:disabled) { box-shadow: 0 5px 0 var(--shu-deep); }
+  .btn-matcha:hover:not(:active):not(:disabled) { box-shadow: 0 5px 0 var(--matcha-deep); }
+  .btn-soft:hover:not(:active):not(:disabled) {
+    background: var(--accent-soft);
+    box-shadow: 0 5px 0 var(--border);
+  }
+  .btn:disabled { cursor: not-allowed; }
+
+  .seg-btn:hover:not([aria-selected="true"]):not([aria-pressed="true"]) {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .searchbar:hover:not(:focus-within) { border-color: var(--accent); }
+
+  .kana-cell:hover:not(:active) {
+    transform: translateY(-2px);
+    border-color: var(--accent);
+    box-shadow: 0 3px 0 var(--accent-soft), 0 10px 18px -10px var(--shadow);
+  }
+  .kana-cell.hafal:hover:not(:active) {
+    border-color: var(--matcha-deep);
+    box-shadow: 0 3px 0 var(--matcha), 0 10px 18px -10px var(--shadow);
+  }
+
+  .quiz-option:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: 0 5px 0 var(--border);
+  }
+  .hover-card:hover {
+    transform: translateY(-1px);
+    border-color: var(--accent);
+    box-shadow: 0 8px 16px -10px var(--shadow);
+  }
+  .hover-row:hover { background-color: var(--hover); }
+  .hover-row:hover strong { color: var(--accent); }
+  .hover-row:hover > span:first-child { transform: scale(1.07); }
+  .hover-row:hover svg:last-child {
+    color: var(--accent);
+    transform: translateX(2px);
+  }
+  .hover-link:hover:not(:disabled) { background: var(--accent-soft); }
+  .speed-btn[aria-pressed="false"]:hover {
+    background: color-mix(in srgb, currentColor 14%, transparent);
+  }
+  .road-node:hover { background-color: var(--hover); }
+  .road-card:hover {
+    border-color: var(--accent);
+    box-shadow: 0 12px 22px -12px var(--shadow);
+  }
+
+  .icon-btn:hover:not(:active) {
+    transform: translateY(-1px);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .speak-btn:hover:not(:active) {
+    transform: translateY(-1px);
+    filter: brightness(1.05);
+  }
+  .listen-btn:hover:not(:active) {
+    transform: translateY(-2px);
+    filter: brightness(1.07);
+    box-shadow: 0 8px 0 var(--accent-deep);
+  }
+  .nav-btn:hover .nav-btn-pill { background: var(--accent-soft); }
+  .nav-btn:hover { color: var(--accent); }
+  .flip-button:hover .flip-face {
+    border-color: var(--accent);
+    box-shadow: 0 20px 34px -16px var(--shadow);
+  }
+  summary:hover { color: var(--accent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn:hover, .kana-cell:hover, .quiz-option:hover, .hover-card:hover,
+  .icon-btn:hover, .speak-btn:hover, .listen-btn:hover,
+  .hover-row:hover svg:last-child, .hover-row:hover > span:first-child {
+    transform: none;
+  }
 }

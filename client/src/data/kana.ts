@@ -290,6 +290,52 @@ export const ALL_KANA: Kana[] = [
 ];
 export const kanaKey = (k: Kana) => `${k.script}:${k.k}`;
 
+/* Pengelompokan per baris (row) gojūon supaya huruf dihafal sedikit-sedikit:
+   dasar = baris A/KA/SA/TA/NA/HA/MA/YA/RA/WA/N, dakuon = GA/ZA/DA/BA/PA,
+   yōon = KYA/SHA/CHA/…/PYA. `slots` mempertahankan posisi kolom gojūon
+   (baris YA/WA/N punya kolom kosong), `kana` hanya huruf yang ada. */
+export type KanaRow = {
+  id: string;
+  /** Nama baris dari bunyi huruf pertamanya, mis. "KA", "SHA", "N". */
+  name: string;
+  kana: Kana[];
+  slots: (Kana | null)[];
+};
+
+const BASIC_ROW_LAYOUT: (number | null)[][] = [
+  [0, 1, 2, 3, 4], [5, 6, 7, 8, 9], [10, 11, 12, 13, 14], [15, 16, 17, 18, 19],
+  [20, 21, 22, 23, 24], [25, 26, 27, 28, 29], [30, 31, 32, 33, 34],
+  [35, null, 36, null, 37], [38, 39, 40, 41, 42], [43, null, null, null, 44],
+  [45, null, null, null, null],
+];
+
+export function kanaRows(script: Kana["script"], kind: Kana["kind"]): KanaRow[] {
+  const list =
+    kind === "dasar"
+      ? script === "hiragana" ? HIRAGANA : KATAKANA
+      : kind === "dakuon"
+        ? script === "hiragana" ? HIRAGANA_DAKUON : KATAKANA_DAKUON
+        : script === "hiragana" ? HIRAGANA_YOON : KATAKANA_YOON;
+  const slotRows: (Kana | null)[][] =
+    kind === "dasar"
+      ? BASIC_ROW_LAYOUT.map((row) => row.map((idx) => (idx === null ? null : (list[idx] as Kana))))
+      : Array.from({ length: Math.ceil(list.length / (kind === "dakuon" ? 5 : 3)) }, (_, i) =>
+          list.slice(i * (kind === "dakuon" ? 5 : 3), (i + 1) * (kind === "dakuon" ? 5 : 3)),
+        );
+  return slotRows.map((slots) => {
+    const kana = slots.filter((k): k is Kana => k !== null);
+    const name = (kana[0]?.r ?? "").toUpperCase();
+    return { id: `${script}-${kind}-${name.toLowerCase()}`, name, kana, slots };
+  });
+}
+
+/** Baris tempat satu huruf berada (untuk label & pengecoh kuis sebaris). */
+export function rowForKana(kana: Kana): KanaRow | undefined {
+  return kanaRows(kana.script, kana.kind).find((row) =>
+    row.kana.some((k) => k.k === kana.k),
+  );
+}
+
 /**
  * Langkah menulis per goresan, berurutan dari goresan pertama sampai terakhir.
  * Dakuon/handakuon diuraikan dari huruf dasarnya + tanda ゛/゜, dan yōon

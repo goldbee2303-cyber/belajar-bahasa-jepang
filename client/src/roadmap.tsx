@@ -220,7 +220,7 @@ export function Roadmap({ progress, stats, onDeck, onWrite, onBab, onHuruf }: {
                 type="button"
                 onClick={node.action}
                 aria-label={label}
-                className="absolute top-1/2 block aspect-square h-[76px] w-[76px] shrink-0 -translate-x-1/2 -translate-y-1/2 transition-transform active:translate-y-[calc(-50%+3px)]"
+                className="road-node absolute top-1/2 block aspect-square h-[76px] w-[76px] shrink-0 -translate-x-1/2 -translate-y-1/2 transition-transform active:translate-y-[calc(-50%+3px)]"
                 style={{ left: `${xs[i % 4]}%` }}
               >
                 {/* Semua node lingkaran sempurna dan sepusat: cincin progres
@@ -266,7 +266,7 @@ export function Roadmap({ progress, stats, onDeck, onWrite, onBab, onHuruf }: {
                 type="button"
                 onClick={node.action}
                 aria-label={label}
-                className="absolute top-1/2 right-3 left-[34%] -translate-y-1/2 rounded-3xl border bg-[var(--surface)] px-3.5 py-3 text-left shadow-[0_8px_18px_-10px_var(--shadow)] transition-transform active:scale-[0.99] sm:right-5 sm:px-4"
+                className="road-card absolute top-1/2 right-3 left-[34%] -translate-y-1/2 rounded-3xl border bg-[var(--surface)] px-3.5 py-3 text-left shadow-[0_8px_18px_-10px_var(--shadow)] transition-transform active:scale-[0.99] sm:right-5 sm:px-4"
                 style={{
                   borderColor: isCurrent ? node.color : complete ? "var(--matcha)" : "var(--border)",
                   borderWidth: isCurrent ? 2 : 1,

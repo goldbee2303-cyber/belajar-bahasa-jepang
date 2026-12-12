@@ -1,5 +1,5 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, Gauge, Loader2, PenLine, Play, Square, Turtle, Undo2, Volume2, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Check, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, Gauge, Lightbulb, Loader2, LogOut, PenLine, Play, Square, Turtle, Undo2, Volume2, X } from "lucide-react";
 import type { Kana } from "./data/kana";
 import { kanaKey, strokeSteps } from "./data/kana";
 import {
@@ -25,14 +25,33 @@ export function SpeakButton({ text, label, small }: { text: string; label: strin
     [],
   );
 
+  // Teksnya berganti (mis. kartu berikutnya): bunyi kartu sebelumnya harus
+  // berhenti, jangan lanjut terdengar di kartu yang baru.
+  const prevTextRef = useRef(text);
+  useEffect(() => {
+    if (prevTextRef.current === text) return;
+    prevTextRef.current = text;
+    cancelRef.current?.();
+    cancelRef.current = null;
+    setState("idle");
+  }, [text]);
+
   return (
     <span className="inline-flex items-center gap-1">
       <button
         type="button"
-        aria-label={label}
+        aria-label={state === "playing" || state === "loading" ? `Berhenti memutar bunyi ${text}` : label}
+        aria-pressed={state === "playing" || state === "loading"}
         data-audio-state={state}
         onClick={(e) => {
           e.stopPropagation();
+          // Ketuk lagi saat berbunyi = berhenti.
+          if (state === "playing" || state === "loading") {
+            cancelRef.current?.();
+            cancelRef.current = null;
+            setState("idle");
+            return;
+          }
           setState("loading");
           cancelRef.current = playJapanese(text, {
             onPlaying: () => setState("playing"),
@@ -40,7 +59,7 @@ export function SpeakButton({ text, label, small }: { text: string; label: strin
             onError: () => setState("error"),
           });
         }}
-        className={`inline-flex shrink-0 items-center justify-center rounded-full transition-transform active:scale-90 ${
+        className={`speak-btn inline-flex shrink-0 items-center justify-center rounded-full active:scale-90 ${
           state === "playing"
             ? "bg-[var(--shu)] text-white shadow-[0_3px_0_var(--shu-deep)]"
             : "bg-[var(--accent-soft)] text-[var(--accent)] shadow-[0_3px_0_var(--border)]"
@@ -72,7 +91,7 @@ export function AudioSpeedToggle({ onDark }: { onDark?: boolean }) {
     setAudioRate(r);
   };
   const btn = (active: boolean) =>
-    `inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition-colors ${
+    `speed-btn inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition-colors ${
       active
         ? onDark
           ? "bg-white text-[var(--accent-deep)]"
@@ -95,6 +114,119 @@ export function AudioSpeedToggle({ onDark }: { onDark?: boolean }) {
       <button type="button" aria-pressed={rate === 1} onClick={() => choose(1)} className={btn(rate === 1)}>
         <Gauge size={14} /> Normal
       </button>
+    </div>
+  );
+}
+
+/**
+ * Pop-up konfirmasi sebelum keluar dari latihan yang belum selesai,
+ * supaya ketukan tidak sengaja pada tombol × atau jalan keluar lain
+ * tidak langsung menghentikan latihan. Pilihan aman ("Tetap lanjut")
+ * yang pertama terfokus; ketuk di luar pop-up atau tekan Escape juga
+ * berarti tetap lanjut. Fokus kembali ke tombol yang membukanya.
+ */
+export function ConfirmExitDialog({
+  title,
+  message,
+  confirmLabel = "Ya, keluar",
+  cancelLabel = "Tetap lanjut",
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const titleId = useId();
+  const messageId = useId();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  // Callback terbaru disimpan di ref supaya pendengar keyboard di bawah
+  // tidak perlu dipasang ulang tiap render.
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
+
+  useEffect(() => {
+    const previouslyFocused = document.activeElement;
+    cancelRef.current?.focus();
+    const prevOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCancelRef.current();
+      } else if (e.key === "Tab") {
+        // Fokus tetap berputar di antara dua tombol pop-up.
+        const first = cancelRef.current;
+        const last = confirmRef.current;
+        if (!first || !last) return;
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.documentElement.style.overflow = prevOverflow;
+      if (previouslyFocused instanceof HTMLElement && previouslyFocused.isConnected) {
+        previouslyFocused.focus();
+      }
+    };
+  }, []);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 px-3 pt-3 pb-safe sm:items-center"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={messageId}
+        className="session-pop mb-3 w-full max-w-sm rounded-[24px] bg-[var(--surface)] p-5 text-center shadow-2xl sm:mb-0 sm:p-6"
+      >
+        <span
+          aria-hidden
+          className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[var(--shu-soft)] text-[var(--shu)]"
+        >
+          <LogOut size={26} />
+        </span>
+        <h2 id={titleId} className="mt-3 text-xl font-extrabold">
+          {title}
+        </h2>
+        <p id={messageId} className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
+          {message}
+        </p>
+        <div className="mt-5 grid grid-cols-2 gap-2.5">
+          <button
+            ref={cancelRef}
+            type="button"
+            onClick={onCancel}
+            className="btn btn-primary min-h-12 px-4 py-3"
+          >
+            {cancelLabel}
+          </button>
+          <button
+            ref={confirmRef}
+            type="button"
+            onClick={onConfirm}
+            className="btn btn-shu min-h-12 px-4 py-3"
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -134,6 +266,9 @@ export function StrokeGuide({
   guideStroke = "var(--grid)",
   guideOpacity = 1,
   showAllArrows = false,
+  prefillCount = 0,
+  guideFrom = 0,
+  guideUntil,
 }: {
   kana: Kana;
   /** Indeks goresan yang sedang dikerjakan; sama dengan jumlah goresan bila semua selesai. */
@@ -143,30 +278,60 @@ export function StrokeGuide({
   guideOpacity?: number;
   /** Tampilkan panah di semua goresan (detail huruf), bukan hanya yang aktif. */
   showAllArrows?: boolean;
+  /**
+   * Goresan awal yang sudah jadi (latihan bertahap): digambar pekat
+   * berwarna indigo seperti sudah tertulis, pengguna tinggal melanjutkan
+   * goresan berikutnya.
+   */
+  prefillCount?: number;
+  /** Panduan hanya untuk goresan [guideFrom, guideUntil); sisanya disembunyikan. */
+  guideFrom?: number;
+  guideUntil?: number;
 }) {
   const strokes = guideStrokes(kana);
   if (strokes.length === 0) return null;
   const active = demoStep ?? current;
+  const until = Math.min(guideUntil ?? strokes.length, strokes.length);
+  const inGuide = (i: number) => i >= guideFrom && i < until;
   const pct = (v: number) => ((v - GUIDE_MIN) / GUIDE_SPAN) * 100;
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 z-10">
       <svg viewBox={GUIDE_VIEWBOX} className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid meet">
-        {/* Huruf panduannya: jalur goresan yang sama, ditebalkan. */}
-        {strokes.map((stroke, i) => (
+        {/* Goresan yang sudah jadi: pekat indigo, tanpa jalur arah. */}
+        {strokes.slice(0, prefillCount).map((stroke, i) => (
           <path
-            key={`huruf-${i}`}
+            key={`jadi-${i}`}
             d={stroke.d}
             transform={`translate(${stroke.dx} ${stroke.dy}) scale(${stroke.scale})`}
             fill="none"
-            stroke={guideStroke}
-            strokeWidth={GUIDE_STROKE_WIDTH / stroke.scale}
+            stroke="var(--accent)"
+            strokeWidth={(GUIDE_STROKE_WIDTH * 0.82) / stroke.scale}
             strokeLinecap="round"
             strokeLinejoin="round"
-            opacity={guideOpacity}
+            opacity={0.88}
           />
         ))}
-        {/* Jalur arah tiap goresan, tepat di garis tengah hurufnya. */}
+        {/* Huruf panduannya: jalur goresan yang sama, ditebalkan. Hanya
+            goresan dalam rentang panduan yang digambar, supaya clue
+            langkah demi langkah tidak membocorkan langkah berikutnya. */}
+        {strokes.map((stroke, i) =>
+          inGuide(i) ? (
+            <path
+              key={`huruf-${i}`}
+              d={stroke.d}
+              transform={`translate(${stroke.dx} ${stroke.dy}) scale(${stroke.scale})`}
+              fill="none"
+              stroke={guideStroke}
+              strokeWidth={GUIDE_STROKE_WIDTH / stroke.scale}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={guideOpacity}
+            />
+          ) : null,
+        )}
+        {/* Jalur arah tiap goresan panduan, tepat di garis tengah hurufnya. */}
         {strokes.map((stroke, i) => {
+          if (!inGuide(i)) return null;
           const state = i < active ? "done" : i === active ? "active" : "todo";
           const isDemo = demoStep != null && i === demoStep;
           return (
@@ -202,7 +367,9 @@ export function StrokeGuide({
         })}
       </svg>
       {strokes.map((stroke, i) => {
-        const state = i < active ? "done" : i === active ? "active" : "todo";
+        const prefilled = i < prefillCount;
+        if (!prefilled && !inGuide(i)) return null;
+        const state = prefilled || i < active ? "done" : i === active ? "active" : "todo";
         const [sx, sy] = stroke.start;
         return (
           <span
@@ -416,7 +583,7 @@ export function KanaDetail({
             type="button"
             disabled={!prev}
             onClick={() => prev && onNavigate(prev)}
-            className="inline-flex items-center gap-1 rounded-full px-3 py-2 text-sm font-semibold text-[var(--accent)] disabled:opacity-30"
+            className="hover-link inline-flex items-center gap-1 rounded-full px-3 py-2 text-sm font-semibold text-[var(--accent)] disabled:opacity-30"
           >
             <ChevronLeft size={17} /> {prev ? <span className="jp">{prev.k}</span> : "Sebelumnya"}
           </button>
@@ -427,7 +594,7 @@ export function KanaDetail({
             type="button"
             disabled={!next}
             onClick={() => next && onNavigate(next)}
-            className="inline-flex items-center gap-1 rounded-full px-3 py-2 text-sm font-semibold text-[var(--accent)] disabled:opacity-30"
+            className="hover-link inline-flex items-center gap-1 rounded-full px-3 py-2 text-sm font-semibold text-[var(--accent)] disabled:opacity-30"
           >
             {next ? <span className="jp">{next.k}</span> : "Berikutnya"} <ChevronRight size={17} />
           </button>
@@ -453,12 +620,28 @@ export type WriteCheckResult = {
   passed: boolean;
 };
 
-export type WriteCanvasHandle = {
-  check: () => WriteCheckResult;
+/** Satu percobaan menulis yang sudah dinilai otomatis. */
+export type WriteAttempt = {
+  result: WriteCheckResult;
+  /**
+   * Berapa kali percobaan sebelumnya gagal di tahap ini (0 = lulus sekali
+   * coba). Di mode drill, `onPass` hanya untuk tahap kanvas polos, jadi
+   * ini kegagalan di tahap polos itu.
+   */
+  failures: number;
+  /** Clue langkah panduan sedang ditampilkan (setelah 3 kali gagal). */
+  clueShown: boolean;
 };
 
 /** Ambang lulus latihan menulis, dalam persen kemiripan. */
 export const PASS_SCORE = 80;
+
+/**
+ * Setiap kelipatan percobaan gagal ini, satu langkah panduan berikutnya
+ * dimunculkan sebagai clue (3× salah = langkah 1, 3× salah lagi =
+ * langkah 2, dan seterusnya) — tidak langsung semua langkah sekaligus.
+ */
+export const CLUE_AFTER_FAILURES = 3;
 
 const MASK_SIZE = 128;
 
@@ -477,23 +660,70 @@ function renderMask(draw: (ctx: CanvasRenderingContext2D, size: number) => void)
   return mask;
 }
 
-export const WriteCanvas = forwardRef<
-  WriteCanvasHandle,
-  {
-    kana: Kana;
-    onStrokeCount?: (n: number) => void;
-    /** Tombol utama di kaki kanvas, supaya selalu terjangkau jempol. */
-    onCheck?: () => void;
-    onFinish?: () => void;
-    canFinish?: boolean;
-  }
->(function WriteCanvas({ kana, onStrokeCount, onCheck, onFinish, canFinish }, ref) {
+/**
+ * Kanvas menulis dengan penilaian otomatis: begitu jumlah goresan
+ * mencapai jumlah goresan yang perlu ditulis, kemiripannya langsung
+ * dinilai. Selama goresannya masih kurang, berhenti/jeda menulis TIDAK
+ * pernah memicu penilaian — pengguna bebas berpikir di antara goresan
+ * tanpa tulisannya keburu dinilai dan diulang. Tulisan bergoresan kurang
+ * (mis. dua goresan digabung jadi satu, atau ada goresan yang terlewat)
+ * hanya dinilai bila pengguna sendiri menekan tombol "Periksa", supaya
+ * tetap ada vonis dan kegagalannya terhitung menuju clue tanpa terjebak.
+ * Di bawah 80% kanvas dikosongkan dan pengguna wajib mengulang tahap
+ * yang sama.
+ *
+ * Mode drill (latihan satu huruf): menulisnya bertahap supaya tidak mudah
+ * lupa. Tahap pertama menjiplak panduan huruf utuh; tahap berikutnya
+ * langkah 1 sudah jadi dan pengguna melanjutkan langkah 2 sampai selesai
+ * dari ingatan, lalu langkah 1–2 sudah jadi dan pengguna melanjutkan
+ * sisanya, begitu seterusnya sampai semua langkah pernah dilanjutkan.
+ * Terakhir kanvas polos: menulis ulang seluruh huruf tanpa panduan.
+ * Di tahap tanpa panduan penuh, setiap 3 kali salah satu langkah panduan
+ * berikutnya dimunculkan sebagai clue (langkah pertama yang belum
+ * ditulisi dulu, lalu langkah sesudahnya), tidak langsung semuanya.
+ * `onPass` hanya dipanggil setelah tahap kanvas polos lulus.
+ *
+ * Mode tes menulis (sesi/tes baris): langsung kanvas polos dari ingatan,
+ * dengan clue langkah demi langkah yang sama setiap 3 kali salah.
+ *
+ * Tampilannya sengaja ringkas — judul kecil, titik goresan, kanvas, satu
+ * baris status, dan tombol ikon kecil — supaya fokusnya ke menulis.
+ */
+export function WriteCanvas({
+  kana,
+  testMode,
+  drill,
+  onFail,
+  onPass,
+}: {
+  kana: Kana;
+  /**
+   * Mode tes menulis: panduan goresan disembunyikan supaya bentuk hurufnya
+   * tidak bocor — pengguna menulis dari ingatan bacaannya. Panduan baru
+   * muncul sebagai clue langkah demi langkah setiap 3 kali gagal.
+   */
+  testMode?: boolean;
+  /** Mode latihan bertahap satu huruf (lihat keterangan di atas). */
+  drill?: boolean;
+  onFail?: (attempt: WriteAttempt) => void;
+  onPass?: (attempt: WriteAttempt) => void;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [count, setCount] = useState(0);
-  const [guide, setGuide] = useState(true);
+  const [guide, setGuide] = useState(!testMode);
   // Langkah contoh animasi yang sedang diputar; null bila tidak memutar.
   const [demoStep, setDemoStep] = useState<number | null>(null);
+  const [failures, setFailures] = useState(0);
+  // Tahap drill saat ini: 0 = jiplak panduan utuh, 1..N-1 = langkah awal
+  // sudah jadi lalu lanjutkan sisanya, N = kanvas polos.
+  const [round, setRound] = useState(0);
+  const [verdict, setVerdict] = useState<{
+    type: "pass" | "fail";
+    result: WriteCheckResult;
+  } | null>(null);
+  const [passed, setPassed] = useState(false);
+  const [checking, setChecking] = useState(false);
   // Goresan disimpan di ref dan digambar langsung ke kanvas per segmen.
   // Jangan jadikan state + jangan atur ulang canvas.width/height tiap
   // gerakan jari: mengalokasikan ulang bitmap kanvas puluhan kali per detik
@@ -504,10 +734,46 @@ export const WriteCanvas = forwardRef<
   // sedikit di tengah menggores, tinta tidak melompat mengikuti geseran.
   const rectRef = useRef<DOMRect | null>(null);
   const sizeRef = useRef(0);
+  const failuresRef = useRef(0);
+  const passedRef = useRef(false);
+  const verdictTimerRef = useRef<number | null>(null);
+  const clearTimerRef = useRef<number | null>(null);
+  const onFailRef = useRef(onFail);
+  const onPassRef = useRef(onPass);
+
+  useEffect(() => {
+    onFailRef.current = onFail;
+    onPassRef.current = onPass;
+  });
 
   const steps = strokeSteps(kana);
-  const currentStep = Math.min(count, steps.length);
-  const shownStep = demoStep ?? currentStep;
+  const totalStrokes = steps.length;
+  const totalRounds = drill ? totalStrokes + 1 : 1;
+  const isFinalRound = !drill || round >= totalStrokes;
+  const isBlankRound = drill && round >= totalStrokes;
+  // Langkah awal yang sudah jadi di tahap ini (0 di tahap jiplak & polos).
+  const prefill = drill && round > 0 && round < totalStrokes ? round : 0;
+  // Goresan yang perlu ditulis pengguna di tahap ini.
+  const expectedStrokes = totalStrokes - prefill;
+  const currentStep = Math.min(prefill + count, totalStrokes);
+  // Clue langkah demi langkah: tiap 3 kali salah, satu langkah berikutnya
+  // dimunculkan. Di tahap jiplak panduannya memang sudah utuh.
+  const clueSteps = Math.floor(failures / CLUE_AFTER_FAILURES);
+  const guideFrom = prefill;
+  const guideUntil =
+    drill && round === 0
+      ? totalStrokes
+      : testMode || drill
+        ? Math.min(totalStrokes, prefill + clueSteps)
+        : guide
+          ? totalStrokes
+          : 0;
+  const clueShown = clueSteps > 0 && !(drill && round === 0);
+  const guideVisible = prefill > 0 || guideUntil > guideFrom;
+  // Selama hasil tahap ini tampil (gagal maupun lulus tahap antara) dan
+  // setelah lulus final, kanvas dikunci: pengguna melihat dulu hasilnya,
+  // lalu kanvas dikosongkan untuk ulangan/tahap berikutnya.
+  const locked = passed || verdict !== null;
 
   const context = () => {
     const canvas = canvasRef.current;
@@ -526,7 +792,7 @@ export const WriteCanvas = forwardRef<
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const dark = document.documentElement.dataset.theme === "dark";
     ctx.strokeStyle = dark ? "#eef0fa" : "#1a1d29";
     ctx.lineWidth = Math.max(6, size / 42);
     ctx.lineCap = "round";
@@ -561,6 +827,13 @@ export const WriteCanvas = forwardRef<
     }
   };
 
+  const clearTimers = () => {
+    if (verdictTimerRef.current !== null) window.clearTimeout(verdictTimerRef.current);
+    if (clearTimerRef.current !== null) window.clearTimeout(clearTimerRef.current);
+    verdictTimerRef.current = null;
+    clearTimerRef.current = null;
+  };
+
   // Siapkan kanvas saat tampil dan bila kotaknya berubah ukuran.
   useEffect(() => {
     redrawAll();
@@ -572,167 +845,456 @@ export const WriteCanvas = forwardRef<
       }
     });
     ro.observe(wrap);
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onScheme = () => redrawAll();
-    mq.addEventListener?.("change", onScheme);
+    // Gambar ulang goresan bila mode tampilan diganti di Pengaturan
+    // (data-theme di <html> berubah) supaya warna tintanya mengikuti.
+    const themeObserver = new MutationObserver(() => redrawAll());
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
     return () => {
       ro.disconnect();
-      mq.removeEventListener?.("change", onScheme);
+      themeObserver.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Reset saat ganti huruf
+  // Reset saat ganti huruf: percobaan dan clue mulai dari awal lagi.
   useEffect(() => {
+    clearTimers();
     strokesRef.current = [];
     drawingRef.current = null;
+    failuresRef.current = 0;
+    passedRef.current = false;
     setCount(0);
     setDemoStep(null);
-    onStrokeCount?.(0);
+    setFailures(0);
+    setRound(0);
+    setVerdict(null);
+    setPassed(false);
+    setChecking(false);
+    setGuide(!testMode);
     redrawAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kana.k, kana.script]);
+  }, [kana.k, kana.script, testMode, drill]);
+
+  useEffect(() => clearTimers, []);
 
   // Contoh animasi: gambar satu goresan, jeda, lanjut goresan berikutnya.
+  // Hanya langkah yang panduannya sedang tampil yang diputar, supaya
+  // contohnya tidak membocorkan langkah yang belum jadi clue.
   useEffect(() => {
     if (demoStep === null) return;
     const timer = window.setTimeout(() => {
-      setDemoStep((s) => (s === null || s + 1 >= steps.length ? null : s + 1));
+      setDemoStep((s) => (s === null || s + 1 >= guideUntil ? null : s + 1));
     }, 1050);
     return () => window.clearTimeout(timer);
-  }, [demoStep, steps.length]);
+  }, [demoStep, guideUntil]);
 
   const pos = (e: { clientX: number; clientY: number }, rect: DOMRect) => ({
     x: Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
     y: Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)),
   });
 
+  // Kemiripan goresan dengan huruf acuan: huruf acuan dirender persis
+  // seperti panduan di layar (jalur KanjiVG ditebalkan), goresan pengguna
+  // dengan ketebalan pena yang sama, lalu dibandingkan dengan toleransi jarak.
+  // Di tahap melanjutkan, acuannya hanya goresan yang belum jadi dan yang
+  // dinilai hanya tulisan pengguna — langkah yang sudah jadi tidak ikut
+  // mengangkat skor, jadi goresan terakhir tetap harus benar-benar ditulis.
+  const computeResult = (strokes: Stroke[]): WriteCheckResult => {
+    if (strokes.length === 0) {
+      return {
+        score: 0, coverage: 0, precision: 0,
+        strokeCount: 0, expectedStrokes, passed: false,
+      };
+    }
+    const reference = renderMask((ctx, size) => {
+      ctx.strokeStyle = "#000";
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.scale(size / GUIDE_SPAN, size / GUIDE_SPAN);
+      ctx.translate(-GUIDE_MIN, -GUIDE_MIN);
+      for (const stroke of guideStrokes(kana).slice(prefill)) {
+        ctx.save();
+        ctx.translate(stroke.dx, stroke.dy);
+        ctx.scale(stroke.scale, stroke.scale);
+        ctx.lineWidth = GUIDE_STROKE_WIDTH / stroke.scale;
+        ctx.stroke(new Path2D(stroke.d));
+        ctx.restore();
+      }
+    });
+    const user = renderMask((ctx, size) => {
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = size / 42;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (const stroke of strokes) {
+        const first = stroke[0];
+        if (!first) continue;
+        ctx.beginPath();
+        ctx.moveTo(first.x * size, first.y * size);
+        if (stroke.length === 1) ctx.lineTo(first.x * size + 0.1, first.y * size + 0.1);
+        for (const p of stroke.slice(1)) ctx.lineTo(p.x * size, p.y * size);
+        ctx.stroke();
+      }
+    });
+    const { score, coverage, precision } = scoreMasks(reference, user, MASK_SIZE);
+    return {
+      score,
+      coverage,
+      precision,
+      strokeCount: strokes.length,
+      expectedStrokes,
+      passed: score >= PASS_SCORE,
+    };
+  };
+
+  const failAttempt = (result: WriteCheckResult) => {
+    const nextFailures = failuresRef.current + 1;
+    failuresRef.current = nextFailures;
+    setFailures(nextFailures);
+    setChecking(false);
+    setVerdict({ type: "fail", result });
+    // Clue baru muncul tiap kelipatan 3 kali salah: satu langkah berikutnya
+    // saja (langkah pertama yang belum ditulisi, lalu sesudahnya).
+    const revealed = Math.floor(nextFailures / CLUE_AFTER_FAILURES);
+    const newClueStep =
+      nextFailures % CLUE_AFTER_FAILURES === 0 &&
+      !(drill && round === 0) &&
+      prefill + revealed <= totalStrokes
+        ? prefill + revealed - 1
+        : null;
+    onFailRef.current?.({
+      result,
+      failures: nextFailures,
+      clueShown: revealed > 0 && !(drill && round === 0),
+    });
+    // Tampilkan dulu tulisan yang salah beserta skornya sebentar, lalu
+    // kosongkan kanvasnya: percobaan berikutnya mulai dari bersih di tahap
+    // yang sama dan tidak ada jalan untuk lanjut sebelum tulisannya benar.
+    clearTimerRef.current = window.setTimeout(() => {
+      clearTimerRef.current = null;
+      strokesRef.current = [];
+      drawingRef.current = null;
+      setCount(0);
+      setVerdict(null);
+      redrawAll();
+      // Clue langkah baru muncul: putar contoh langkah itu sekali supaya
+      // cara menulisnya langsung terlihat.
+      if (
+        newClueStep !== null &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        setDemoStep(newClueStep);
+      }
+    }, 1200);
+  };
+
+  const passAttempt = (result: WriteCheckResult) => {
+    setChecking(false);
+    setVerdict({ type: "pass", result });
+    if (!isFinalRound) {
+      // Lulus tahap antara: tampilkan hasilnya sebentar, lalu kosongkan
+      // kanvas dan naik ke tahap berikutnya (langkah awal yang sudah jadi
+      // bertambah satu, atau terakhir kanvas polos). Kegagalan dihitung
+      // ulang per tahap, jadi clue tahap berikutnya mulai dari awal lagi.
+      clearTimerRef.current = window.setTimeout(() => {
+        clearTimerRef.current = null;
+        strokesRef.current = [];
+        drawingRef.current = null;
+        failuresRef.current = 0;
+        setCount(0);
+        setFailures(0);
+        setDemoStep(null);
+        setVerdict(null);
+        setRound((r) => r + 1);
+        redrawAll();
+      }, 1000);
+      return;
+    }
+    passedRef.current = true;
+    setPassed(true);
+    onPassRef.current?.({
+      result,
+      failures: failuresRef.current,
+      clueShown:
+        Math.floor(failuresRef.current / CLUE_AFTER_FAILURES) > 0 &&
+        !(drill && round === 0),
+    });
+  };
+
+  /**
+   * Penilaian otomatis setelah satu goresan selesai — HANYA bila jumlah
+   * goresan sudah mencapai jumlah goresan yang perlu ditulis di tahap
+   * ini. Hasilnya keluar setelah jeda singkat (pengguna yang masih mau
+   * menambah goresan koreksi cukup langsung menulis lagi dan
+   * penilaiannya dibatalkan).
+   *
+   * Bila goresannya masih kurang, tidak ada penilaian otomatis sama
+   * sekali, berapa lama pun pengguna berhenti: jeda berpikir di antara
+   * goresan bukan tanda selesai menulis, dan menilai di tengah jalan
+   * membuat tulisan yang belum lengkap keburu gagal lalu diulang.
+   * Tulisan bergoresan kurang hanya dinilai lewat tombol "Periksa"
+   * (`checkNow`), yang ditekan pengguna sendiri bila merasa sudah
+   * selesai — vonis dan hitungan kegagalan menuju clue tetap jalan
+   * tanpa pengguna terjebak.
+   */
+  const scheduleCheck = () => {
+    if (passedRef.current) return;
+    if (verdictTimerRef.current !== null) window.clearTimeout(verdictTimerRef.current);
+    verdictTimerRef.current = null;
+    if (strokesRef.current.length < expectedStrokes) {
+      setChecking(false);
+      return;
+    }
+    setChecking(true);
+    verdictTimerRef.current = window.setTimeout(() => {
+      verdictTimerRef.current = null;
+      if (passedRef.current || strokesRef.current.length < expectedStrokes) return;
+      const result = computeResult(strokesRef.current);
+      if (result.passed) passAttempt(result);
+      else failAttempt(result);
+    }, 700);
+  };
+
+  // Penilaian manual dari tombol "Periksa": satu-satunya jalan menilai
+  // tulisan yang goresannya masih kurang dari jumlah baku.
+  const checkNow = () => {
+    if (passedRef.current || locked || strokesRef.current.length === 0) return;
+    if (verdictTimerRef.current !== null) window.clearTimeout(verdictTimerRef.current);
+    verdictTimerRef.current = null;
+    setDemoStep(null);
+    const result = computeResult(strokesRef.current);
+    if (result.passed) passAttempt(result);
+    else failAttempt(result);
+  };
+
+  const cancelCheck = () => {
+    if (verdictTimerRef.current !== null) window.clearTimeout(verdictTimerRef.current);
+    verdictTimerRef.current = null;
+    setChecking(false);
+  };
+
   const commit = (next: Stroke[]) => {
     strokesRef.current = next;
     setCount(next.length);
     setDemoStep(null);
-    onStrokeCount?.(next.length);
     redrawAll();
+    scheduleCheck();
   };
 
-  // Periksa kemiripan: huruf acuan dirender persis seperti panduan di layar,
-  // goresan pengguna dirender dengan ketebalan pena yang sama seperti di
-  // layar, lalu keduanya dibandingkan dengan toleransi jarak.
-  useImperativeHandle(ref, () => ({
-    check: (): WriteCheckResult => {
-      const strokes = strokesRef.current;
-      const expectedStrokes = strokeSteps(kana).length;
-      if (strokes.length === 0) {
-        return { score: 0, coverage: 0, precision: 0, strokeCount: 0, expectedStrokes, passed: false };
-      }
-      // Huruf acuan = huruf panduan yang sama persis dengan yang tampil:
-      // jalur goresan KanjiVG ditebalkan, dipetakan dari kotak pandang
-      // panduan ke masker penilaian.
-      const reference = renderMask((ctx, size) => {
-        ctx.strokeStyle = "#000";
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.scale(size / GUIDE_SPAN, size / GUIDE_SPAN);
-        ctx.translate(-GUIDE_MIN, -GUIDE_MIN);
-        for (const stroke of guideStrokes(kana)) {
-          ctx.save();
-          ctx.translate(stroke.dx, stroke.dy);
-          ctx.scale(stroke.scale, stroke.scale);
-          ctx.lineWidth = GUIDE_STROKE_WIDTH / stroke.scale;
-          ctx.stroke(new Path2D(stroke.d));
-          ctx.restore();
-        }
-      });
-      const user = renderMask((ctx, size) => {
-        ctx.strokeStyle = "#000";
-        ctx.lineWidth = size / 42;
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        for (const stroke of strokes) {
-          const first = stroke[0];
-          if (!first) continue;
-          ctx.beginPath();
-          ctx.moveTo(first.x * size, first.y * size);
-          if (stroke.length === 1) ctx.lineTo(first.x * size + 0.1, first.y * size + 0.1);
-          for (const p of stroke.slice(1)) ctx.lineTo(p.x * size, p.y * size);
-          ctx.stroke();
-        }
-      });
-      const { score, coverage, precision } = scoreMasks(reference, user, MASK_SIZE);
-      return {
-        score,
-        coverage,
-        precision,
-        strokeCount: strokes.length,
-        expectedStrokes,
-        passed: score >= PASS_SCORE,
-      };
-    },
-  }));
+  const finishStroke = () => {
+    if (!drawingRef.current) return;
+    drawingRef.current = null;
+    rectRef.current = null;
+    setCount(strokesRef.current.length);
+    // Selesai satu goresan: penilaian otomatis hanya jalan bila jumlah
+    // goresannya sudah lengkap (lihat scheduleCheck). Goresan yang masih
+    // kurang tidak dinilai walau pengguna jeda lama.
+    scheduleCheck();
+  };
 
-  // Lebar penuh, sejajar dengan card pemilih huruf di atasnya.
+  const clueRange =
+    guideUntil - guideFrom > 1
+      ? `langkah ${guideFrom + 1}–${guideUntil}`
+      : `langkah ${guideFrom + 1}`;
+  const nextClueIn = CLUE_AFTER_FAILURES - (failures % CLUE_AFTER_FAILURES);
+  const clueCountdown =
+    (drill || testMode) && guideUntil < totalStrokes
+      ? ` · clue langkah ${guideUntil + 1} muncul setelah ${nextClueIn}× salah lagi`
+      : "";
+  const status = verdict
+    ? verdict.type === "pass"
+      ? {
+          icon: <Check size={16} />,
+          text: isFinalRound
+            ? `${verdict.result.score}% — Benar!`
+            : `${verdict.result.score}% — Benar! Lanjut tahap berikutnya…`,
+          cls: "text-[var(--matcha-deep)]",
+        }
+      : {
+          icon: <X size={16} />,
+          text:
+            verdict.result.strokeCount < verdict.result.expectedStrokes
+              ? `${verdict.result.score}% — Belum benar, baru ${verdict.result.strokeCount} dari ${verdict.result.expectedStrokes} goresan yang perlu ditulis. Ulangi tulisannya`
+              : `${verdict.result.score}% — Belum benar, ulangi tulisannya`,
+          cls: "text-[var(--shu)]",
+        }
+    : checking
+      ? { icon: null, text: "Memeriksa tulisanmu…", cls: "text-[var(--dim)]" }
+      : count > 0
+        ? {
+            icon: null,
+            // Goresan masih kurang: ajak melanjutkan; penilaian hanya
+            // jalan otomatis setelah goresannya lengkap, atau manual
+            // lewat tombol Periksa bila pengguna merasa sudah selesai.
+            text:
+              count < expectedStrokes
+                ? `Goresan ${count} dari ${expectedStrokes} — lanjutkan menulisnya`
+                : `Goresan ${count} dari ${expectedStrokes}`,
+            cls: "text-[var(--dim)]",
+          }
+        : clueShown
+          ? {
+              icon: <Lightbulb size={16} />,
+              text: `Clue ${clueRange} muncul — ikuti bentuknya, lalu tulis lagi${clueCountdown}`,
+              cls: "text-[var(--gold)]",
+            }
+          : failures > 0
+            ? {
+                icon: null,
+                text: `Percobaan ke-${failures + 1} — tulis lagi sampai benar${clueCountdown}`,
+                cls: "text-[var(--dim)]",
+              }
+            : {
+                icon: null,
+                text:
+                  drill && round === 0
+                    ? "Ikuti panduan dan nomor urut goresannya — dinilai otomatis setelah goresannya lengkap"
+                    : prefill > 0
+                      ? `Langkah ${prefill === 1 ? "1" : `1–${prefill}`} sudah jadi — lanjutkan langkah ${prefill + 1} sampai selesai dari ingatan`
+                      : isBlankRound
+                        ? `Kanvas polos — tulis ulang huruf “${kana.r}” tanpa panduan`
+                        : testMode
+                          ? "Tulis hurufnya dari ingatan — dinilai otomatis setelah goresannya lengkap"
+                          : "Dinilai otomatis setelah goresannya lengkap",
+                cls: "text-[var(--dim)]",
+              };
+
+  const iconBtn =
+    "icon-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface2)] text-[var(--dim)] disabled:opacity-35";
+
   return (
-    <div className="w-full overflow-hidden rounded-[28px] border-2 border-[var(--grid)] bg-[var(--surface)] shadow-[0_16px_30px_-16px_var(--shadow)]">
-      {/* Langkah yang sedang dikerjakan, menempel langsung di atas kanvas */}
-      <div className="border-b border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
-        <div className="flex items-center gap-1.5" aria-hidden>
+    <div
+      className={`mx-auto w-full max-w-[560px] overflow-hidden rounded-[28px] border-2 bg-[var(--surface)] shadow-[0_16px_30px_-16px_var(--shadow)] ${
+        verdict?.type === "pass"
+          ? "border-[var(--matcha)]"
+          : verdict?.type === "fail"
+            ? "session-shake border-[var(--shu)]"
+            : clueShown
+              ? "border-[var(--gold)]"
+              : "border-[var(--grid)]"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 px-4 pt-2.5 pb-1">
+        <p className="flex min-w-0 items-center gap-1.5 text-sm font-bold">
+          {clueShown && !passed ? (
+            <>
+              <Lightbulb size={16} className="shrink-0 text-[var(--gold)]" />
+              Clue {clueRange}
+            </>
+          ) : drill && round === 0 ? (
+            <>
+              Jiplak <span className="jp text-base">{kana.k}</span>
+              <span className="font-semibold text-[var(--dim)]">({kana.r})</span>
+            </>
+          ) : prefill > 0 ? (
+            <>Lanjutkan dari langkah {prefill + 1}</>
+          ) : isBlankRound ? (
+            <>
+              Kanvas polos
+              <span className="font-semibold text-[var(--dim)]">tulis “{kana.r}”</span>
+            </>
+          ) : testMode ? (
+            "Tulis dari ingatanmu"
+          ) : (
+            <>
+              Tulis <span className="jp text-base">{kana.k}</span>
+              <span className="font-semibold text-[var(--dim)]">({kana.r})</span>
+            </>
+          )}
+          {failures > 0 && !passed && (
+            <span className="shrink-0 rounded-full bg-[var(--shu-soft)] px-2 py-0.5 text-[11px] font-extrabold text-[var(--shu)]">
+              Salah {failures}×
+            </span>
+          )}
+        </p>
+        <span
+          className="flex shrink-0 items-center gap-1"
+          role="img"
+          aria-label={`Goresan ${Math.min(prefill + count, totalStrokes)} dari ${totalStrokes}`}
+        >
           {steps.map((_, i) => (
             <span
               key={i}
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
-                i < shownStep
-                  ? "bg-[var(--matcha)] text-white"
-                  : i === shownStep
-                    ? "bg-[var(--shu)] text-white ring-4 ring-[var(--shu-soft)]"
-                    : "bg-[var(--surface)] text-[var(--dim)]"
+              aria-hidden
+              className={`h-2 w-2 rounded-full ${
+                passed || i < prefill + count
+                  ? i < prefill
+                    ? "bg-[var(--accent)]"
+                    : "bg-[var(--matcha)]"
+                  : "bg-[var(--border)]"
               }`}
-            >
-              {i < shownStep ? <Check size={14} /> : i + 1}
-            </span>
+            />
           ))}
-          <span className="ml-auto shrink-0 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-bold text-[var(--dim)]">
-            Goresanmu {count}/{steps.length}
-          </span>
-        </div>
-        {/* Tinggi tetap: teks langkah berganti tiap goresan, dan tanpa ini
-            kanvas di bawahnya ikut naik-turun di tengah menggores. */}
-        <p role="status" className="mt-2 min-h-[60px] text-sm leading-snug sm:min-h-[42px]">
-          {shownStep < steps.length ? (
-            <>
-              <strong>
-                {demoStep !== null ? "Contoh goresan" : "Goresan"} ke-{shownStep + 1} dari{" "}
-                {steps.length}:
-              </strong>{" "}
-              {steps[shownStep]}
-              {demoStep === null && (
-                <span className="text-[var(--dim)]">
-                  {" "}
-                  Mulai dari nomor {shownStep + 1} di kanvas, ikuti panahnya.
-                </span>
-              )}
-            </>
-          ) : (
-            <>
-              <strong>Semua {steps.length} goresan selesai.</strong> Tekan “Periksa goresan”
-              untuk melihat kemiripannya.
-            </>
-          )}
-        </p>
+        </span>
       </div>
+      {drill && (
+        <div className="px-4 pb-2.5">
+          <div
+            className="flex gap-1"
+            role="progressbar"
+            aria-valuenow={round + 1}
+            aria-valuemin={1}
+            aria-valuemax={totalRounds}
+            aria-label={`Tahap menulis ${round + 1} dari ${totalRounds}`}
+          >
+            {Array.from({ length: totalRounds }, (_, i) => (
+              <span
+                key={i}
+                aria-hidden
+                className={`h-1.5 flex-1 rounded-full ${
+                  passed || i < round
+                    ? "bg-[var(--matcha)]"
+                    : i === round
+                      ? "bg-[var(--shu)]"
+                      : "bg-[var(--border)]"
+                }`}
+              />
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs font-semibold text-[var(--dim)]">
+            Tahap {round + 1} dari {totalRounds} ·{" "}
+            {round === 0
+              ? "menjiplak panduan hurufnya"
+              : isBlankRound
+                ? "tes menulis ulang tanpa panduan"
+                : `langkah ${prefill === 1 ? "1" : `1–${prefill}`} sudah jadi, lanjutkan sisanya`}
+          </p>
+        </div>
+      )}
 
       <div ref={wrapRef} className="genkou relative aspect-square w-full overflow-hidden bg-[var(--surface)]">
         {/* Urutan layer: panduan huruf yang benar di bawah (z-10 di
             StrokeGuide), tinta tulisan pengguna paling atas (z-20).
             Kanvasnya transparan, jadi panduan tetap terlihat di bagian
             yang belum ditulisi dan tertutup tinta di bagian yang sudah. */}
-        {guide && <StrokeGuide kana={kana} current={currentStep} demoStep={demoStep} />}
+        {guideVisible && (
+          <StrokeGuide
+            kana={kana}
+            current={currentStep}
+            demoStep={demoStep}
+            prefillCount={prefill}
+            guideFrom={guideFrom}
+            guideUntil={guideUntil}
+          />
+        )}
         <canvas
           ref={canvasRef}
-          aria-label={`Area latihan menulis huruf ${kana.k}. Gambar dengan jari atau mouse mengikuti nomor urut goresan.`}
+          role="img"
+          aria-label={
+            isBlankRound || testMode
+              ? `Area ${isBlankRound ? "kanvas polos" : "tes menulis"}. Gambar huruf yang dibaca ${kana.r} dengan jari atau mouse${clueShown ? `, mengikuti clue ${clueRange}` : " dari ingatanmu"}. Hasilnya dinilai otomatis setelah jumlah goresannya lengkap.`
+              : prefill > 0
+                ? `Area latihan menulis tahap ${round + 1} dari ${totalRounds}. Langkah ${prefill === 1 ? "1" : `1 sampai ${prefill}`} sudah jadi; lanjutkan langkah ${prefill + 1} sampai selesai dengan jari atau mouse. Hasilnya dinilai otomatis setelah jumlah goresannya lengkap.`
+                : `Area latihan menulis huruf ${kana.k}. Gambar dengan jari atau mouse mengikuti nomor urut goresan. Hasilnya dinilai otomatis setelah jumlah goresannya lengkap.`
+          }
           className="absolute inset-0 z-20 h-full w-full touch-none select-none"
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
-            if (drawingRef.current) return;
+            if (drawingRef.current || locked) return;
+            cancelCheck();
             setDemoStep(null);
             try {
               (e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId);
@@ -767,88 +1329,92 @@ export const WriteCanvas = forwardRef<
               drawSegment(last, p);
             }
           }}
-          onPointerUp={() => {
-            if (!drawingRef.current) return;
-            drawingRef.current = null;
-            rectRef.current = null;
-            setCount(strokesRef.current.length);
-            onStrokeCount?.(strokesRef.current.length);
-          }}
-          onPointerCancel={() => {
-            if (!drawingRef.current) return;
-            drawingRef.current = null;
-            rectRef.current = null;
-            setCount(strokesRef.current.length);
-            onStrokeCount?.(strokesRef.current.length);
-          }}
+          onPointerUp={finishStroke}
+          onPointerCancel={finishStroke}
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-2 border-t border-[var(--border)] p-3 sm:grid-cols-3">
-        {onCheck && (
-          <button type="button" onClick={onCheck} className="btn btn-primary min-h-11 px-2 py-2.5 text-[13px] whitespace-nowrap sm:px-3 sm:text-sm">
-            Periksa goresan
-          </button>
-        )}
-        {onFinish && (
+      <div className="flex items-center gap-1.5 px-3 py-2">
+        <p
+          role="status"
+          className={`flex min-w-0 flex-1 items-center gap-1.5 text-sm font-semibold ${status.cls}`}
+        >
+          {status.icon}
+          <span className="min-w-0">{status.text}</span>
+        </p>
+        {count > 0 && count < expectedStrokes && !locked && (
+          // Jalan keluar manual untuk tulisan bergoresan kurang: hanya
+          // pengguna yang menekan ini yang memicu penilaian sebelum
+          // goresannya lengkap — jeda menulis tidak pernah memicunya.
           <button
             type="button"
-            aria-label="Selesai, huruf berikutnya"
-            onClick={onFinish}
-            disabled={!canFinish}
-            className="btn btn-matcha min-h-11 px-2 py-2.5 text-[13px] whitespace-nowrap disabled:opacity-40 sm:px-3 sm:text-sm"
+            onClick={checkNow}
+            aria-label={`Periksa tulisan sekarang, baru ${count} dari ${expectedStrokes} goresan`}
+            title="Sudah selesai? Periksa sekarang"
+            className="btn btn-soft shrink-0 px-3 py-2 text-sm"
           >
-            Selesai, lanjut
+            <Check size={16} /> Periksa
+          </button>
+        )}
+        {guideUntil > guideFrom && (
+          <button
+            type="button"
+            disabled={locked}
+            onClick={() => {
+              // Memutar contoh berarti belum selesai menulis: batalkan
+              // penilaian otomatis yang sedang menunggu. Contohnya hanya
+              // memutar langkah yang panduannya sedang tampil.
+              cancelCheck();
+              setDemoStep(demoStep !== null ? null : guideFrom);
+            }}
+            aria-pressed={demoStep !== null}
+            aria-label={demoStep !== null ? "Berhenti memutar contoh goresan" : "Putar contoh goresan"}
+            title={demoStep !== null ? "Berhenti" : "Putar contoh"}
+            className={iconBtn}
+          >
+            {demoStep !== null ? <Square size={16} /> : <Play size={16} />}
+          </button>
+        )}
+        {!testMode && !drill && !clueShown && (
+          <button
+            type="button"
+            disabled={locked}
+            onClick={() => {
+              cancelCheck();
+              setGuide((g) => !g);
+              setDemoStep(null);
+            }}
+            aria-pressed={guide}
+            aria-label={guide ? "Sembunyikan panduan goresan" : "Tampilkan panduan goresan"}
+            title="Panduan"
+            className={iconBtn}
+          >
+            {guide ? <EyeOff size={17} /> : <Eye size={17} />}
           </button>
         )}
         <button
           type="button"
-          onClick={() => {
-            if (demoStep !== null) {
-              setDemoStep(null);
-            } else {
-              setGuide(true);
-              setDemoStep(0);
-            }
-          }}
-          aria-pressed={demoStep !== null}
-          aria-label={demoStep !== null ? "Berhenti memutar contoh goresan" : "Putar contoh goresan"}
-          className={`btn min-h-11 px-2 py-2.5 text-[13px] whitespace-nowrap sm:px-3 sm:text-sm ${demoStep !== null ? "btn-shu" : "btn-primary"}`}
-        >
-          {demoStep !== null ? <Square size={16} /> : <Play size={16} />}
-          {demoStep !== null ? "Berhenti" : "Putar contoh"}
-        </button>
-        <button
-          type="button"
+          disabled={locked || count === 0}
           onClick={() => commit(strokesRef.current.slice(0, -1))}
-          disabled={count === 0}
-          className="btn btn-soft min-h-11 px-2 py-2.5 text-[13px] whitespace-nowrap disabled:opacity-40 sm:px-3 sm:text-sm"
+          aria-label="Urungkan goresan terakhir"
+          title="Urungkan"
+          className={iconBtn}
         >
-          <Undo2 size={16} /> Urungkan
+          <Undo2 size={17} />
         </button>
         <button
           type="button"
+          disabled={locked || count === 0}
           onClick={() => commit([])}
-          disabled={count === 0}
-          className="btn btn-soft min-h-11 px-2 py-2.5 text-[13px] whitespace-nowrap disabled:opacity-40 sm:px-3 sm:text-sm"
+          aria-label="Hapus semua goresan"
+          title="Hapus semua"
+          className={iconBtn}
         >
-          <Eraser size={16} /> Hapus semua
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setGuide((g) => !g);
-            setDemoStep(null);
-          }}
-          aria-pressed={guide}
-          aria-label={guide ? "Sembunyikan panduan goresan" : "Tampilkan panduan goresan"}
-          className="btn btn-soft min-h-11 px-2 py-2.5 text-[13px] whitespace-nowrap sm:px-3 sm:text-sm"
-        >
-          {guide ? <EyeOff size={16} /> : <Eye size={16} />} Panduan
+          <Eraser size={17} />
         </button>
       </div>
-      <p className="border-t border-[var(--border)] px-3 py-1.5 text-center text-[11px] text-[var(--dim)]">
-        Jalur urutan goresan:{" "}
+      <p className="px-4 pb-2 text-right text-[10px] text-[var(--dim)]">
+        Jalur goresan:{" "}
         <a
           href="http://kanjivg.tagaini.net"
           target="_blank"
@@ -861,4 +1427,4 @@ export const WriteCanvas = forwardRef<
       </p>
     </div>
   );
-});
+}
